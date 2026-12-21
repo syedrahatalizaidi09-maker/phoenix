@@ -91,3 +91,7 @@ Actions tab › **Phoenix robot** › *Run workflow* › jobs mein `bootstrap` l
 - **PSX ne website badal di aur data nahi aa raha:** `robot/requirements.txt` mein `psxdata` ka version naya karein.
 - **60 din tak repo mein koi activity na ho** to GitHub scheduled robot band kar deta hai. Robot khud har din commit karta hai, is liye aam taur par band nahi hoga. Agar ho jaye to Actions tab mein *Enable* dabayen.
 - **Market timings** (Ramzan waghera) `robot/phoenix.py` mein `SESSIONS` par badal sakte hain.
+
+## 📱 Android APK
+`android/` folder mein Phoenix ki Android app hai. Is mein kuch bhi badle to GitHub khud nayi APK bana kar `apk/Phoenix.apk` mein rakh deta hai.
+Download link: https://syedrahatalizaidi09-maker.github.io/phoenix/apk/Phoenix.apk
