@@ -29,7 +29,9 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build APK
-        run: gradle -p android assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle -p android assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
       - name: Copy APK
         run: |
           mkdir -p apk
@@ -38,6 +40,16 @@ jobs:
         with:
           name: Phoenix-apk
           path: apk/Phoenix.apk
+      - name: Save error log (if failed)
+        if: failure()
+        run: |
+          mkdir -p apk
+          { echo "Failed at $(date -u)"; tail -n 150 build.log 2>/dev/null || echo "no build.log (failed before build)"; } > apk/build-log.txt
+          git config user.name "phoenix-robot"
+          git config user.email "phoenix-robot@users.noreply.github.com"
+          git add apk/build-log.txt
+          git commit -q -m "APK build log" || exit 0
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep 8; done
       - name: Save APK to repo
         run: |
           git config user.name "phoenix-robot"

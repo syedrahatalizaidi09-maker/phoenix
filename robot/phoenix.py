@@ -777,7 +777,12 @@ def main(argv):
             elif j == "maintenance":
                 job_maintenance(ctx); done["maintenance"] = today
         except Exception as e:  # noqa: BLE001
+            import traceback
             log.exception("job %s failed: %s", j, e)
+            errs = X.load("errors.json", [])
+            errs.insert(0, {"t": now.isoformat(timespec="minutes"), "job": j, "error": repr(e),
+                            "trace": traceback.format_exc()[-3000:]})
+            X.save("errors.json", errs[:20])
     si = session_info(now)
     meta.update({"updated": now.isoformat(timespec="minutes"), "last_jobs": jobs,
                  "status": "open" if si.get("open") else ("pre" if si.get("before") else "closed"),
