@@ -806,6 +806,8 @@ def main(argv):
                             "trace": traceback.format_exc()[-3000:]})
             X.save("errors.json", errs[:20])
     si = session_info(now)
+    if psx.LAST_BOARD_COLS:
+        meta["board_cols"] = psx.LAST_BOARD_COLS
     meta.update({"updated": now.isoformat(timespec="minutes"), "last_jobs": jobs,
                  "status": "open" if si.get("open") else ("pre" if si.get("before") and now.time() >= dtime(8, 0) else "closed"),
                  "holdings_source": priv.get("source", "none")})

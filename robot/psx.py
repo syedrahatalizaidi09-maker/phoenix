@@ -35,6 +35,21 @@ def _safe(fn, *a, default=None, **k):
     return default
 
 
+LAST_BOARD_COLS: list = []
+
+
+def _pick(cols, *keys, avoid=("bid", "offer", "ask", "vol")):
+    for k in keys:
+        for c in cols:
+            if c == k:
+                return c
+    for k in keys:
+        for c in cols:
+            if k in c and not any(a in c for a in avoid):
+                return c
+    return None
+
+
 def live_board() -> pd.DataFrame:
     """Live regular-market board: symbol, ldcp, open, high, low, current, change, change_pct, volume."""
     if RealtimeScraper is None:
@@ -42,14 +57,32 @@ def live_board() -> pd.DataFrame:
     df = _safe(lambda: RealtimeScraper().fetch("REG", "main"), default=pd.DataFrame())
     if df is None or df.empty:
         return pd.DataFrame()
-    df.columns = [str(c).strip().lower() for c in df.columns]
-    if "current" not in df.columns and "price" in df.columns:
-        df["current"] = df["price"]
-    for c in ("ldcp", "open", "high", "low", "current", "change", "change_pct", "volume"):
-        if c in df.columns:
-            df[c] = pd.to_numeric(df[c], errors="coerce")
-    df["symbol"] = df["symbol"].astype(str).str.strip().str.upper()
-    return df.dropna(subset=["current"]).drop_duplicates("symbol").set_index("symbol")
+    try:
+        df.columns = [str(c).strip().lower().replace(" ", "_").replace(".", "") for c in df.columns]
+        cols = list(df.columns)
+        LAST_BOARD_COLS[:] = cols
+        sym = _pick(cols, "symbol", "scrip", "sym") or cols[0]
+        mapping = {
+            "current": _pick(cols, "current", "ltp", "last", "close", "price", "rate"),
+            "ldcp": _pick(cols, "ldcp", "prev", "previous"),
+            "open": _pick(cols, "open"), "high": _pick(cols, "high"), "low": _pick(cols, "low"),
+            "change": _pick(cols, "change", avoid=("%", "pct", "percent")),
+            "change_pct": _pick(cols, "change_pct", "change_%", "pct", "percent"),
+            "volume": _pick(cols, "volume", avoid=("bid", "offer", "ask")),
+        }
+        out = pd.DataFrame({"symbol": df[sym].astype(str).str.strip().str.upper().str.split().str[0]})
+        for k, c in mapping.items():
+            out[k] = pd.to_numeric(df[c].astype(str).str.replace(",", "").str.replace("%", ""), errors="coerce") if c else float("nan")
+        if out["ldcp"].isna().all() and not out["change"].isna().all():
+            out["ldcp"] = out["current"] - out["change"]
+        if out["ldcp"].isna().all() and not out["change_pct"].isna().all():
+            out["ldcp"] = out["current"] / (1 + out["change_pct"] / 100)
+        out = out.dropna(subset=["current"])
+        out = out[out["current"] > 0]
+        return out.drop_duplicates("symbol").set_index("symbol")
+    except Exception as e:  # noqa: BLE001
+        log.warning("live board parse failed: %s (cols=%s)", e, list(df.columns))
+        return pd.DataFrame()
 
 
 def screener() -> pd.DataFrame:
