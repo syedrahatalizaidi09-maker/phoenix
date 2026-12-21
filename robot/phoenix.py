@@ -223,7 +223,7 @@ def weights_kse100(meta: dict | None = None) -> dict:
 
 
 # ------------------------------------------------------------ market view
-def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict) -> dict:
+def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict, live: bool = False) -> dict:
     uni = [s for s in base if s in board.index]
     b = board.loc[uni].copy()
     b["pct"] = (b["current"] / b["ldcp"] - 1) * 100
@@ -234,15 +234,15 @@ def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict) -> d
         idx_pct = sum(b.loc[s, "pct"] * w.get(s, 0) for s in b.index if s in w) / wsum
     else:
         idx_pct = float(np.average(b["pct"].fillna(0), weights=b["value"].clip(lower=1)))
-    kse_close = meta.get("kse_close") or 0
-    live_val = None
-    try:
-        t_ = psx.index_table("KSE100")
-        if t_ is not None and not t_.empty and "current_index" in t_.columns:
-            v_ = pd.to_numeric(t_["current_index"], errors="coerce").dropna()
-            live_val = float(v_.iloc[0]) if len(v_) and v_.iloc[0] > 1000 else None
-    except Exception:  # noqa: BLE001
-        live_val = None
+    kv, kprev = None, None
+    k = load_hist("KSE100")
+    if k is not None and len(k) >= 2:
+        if live:
+            kprev = float(k["close"].iloc[-1]) if k["date"].iloc[-1].strftime("%Y-%m-%d") != now.strftime("%Y-%m-%d") else float(k["close"].iloc[-2])
+            kv = kprev * (1 + idx_pct / 100)
+        else:
+            kv, kprev = float(k["close"].iloc[-1]), float(k["close"].iloc[-2])
+            idx_pct = (kv / kprev - 1) * 100
     b["sector"] = [base[s]["sector"] for s in b.index]
     sec = b.groupby("sector").apply(lambda g: pd.Series({
         "pct": float(np.average(g["pct"].fillna(0), weights=g["value"].clip(lower=1))),
@@ -253,9 +253,7 @@ def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict) -> d
                      for s, r in d.iterrows()]
     return {
         "t": now.isoformat(timespec="minutes"),
-        "kse100": {"value": round(live_val, 2) if live_val else (round(kse_close * (1 + idx_pct / 100), 2) if kse_close else None),
-                   "pct": round(idx_pct, 2),
-                   "prev": round(live_val / (1 + idx_pct / 100), 2) if live_val else (kse_close or None)},
+        "kse100": {"value": round(kv, 2) if kv else None, "pct": round(idx_pct, 2), "prev": round(kprev, 2) if kprev else None},
         "breadth": {"up": int((b.pct > 0).sum()), "down": int((b.pct < 0).sum()), "flat": int((b.pct == 0).sum())},
         "sectors": [{"name": n, "pct": round(r.pct, 2), "value_cr": round(r.value / 1e7, 1)} for n, r in sec.iterrows()],
         "gainers": top(movers.head(6)), "losers": top(movers.tail(6).iloc[::-1]),
@@ -307,7 +305,7 @@ def job_live(ctx):
         log.info("live board empty (holiday or PSX down)")
         return
     si = session_info(now)
-    mv = market_view(board, base, now, meta)
+    mv = market_view(board, base, now, meta, live=True)
     mv["status"] = "open" if si["open"] else "break"
     X.save("market.json", mv)
     uni = X.load("universe.json", {})
@@ -426,11 +424,7 @@ def job_close(ctx, bootstrap=False):
             meta["kse_w"] = weights_kse100(meta)
         mv = market_view(board, base, now, meta)
         mv["status"] = "closed"
-        if meta.get("kse_close") and mv["kse100"]["value"]:
-            k = load_hist("KSE100")
-            row = pd.DataFrame([{"date": pd.Timestamp(today), "open": meta["kse_close"], "high": mv["kse100"]["value"],
-                                 "low": mv["kse100"]["value"], "close": mv["kse100"]["value"], "volume": 0}])
-            save_hist("KSE100", pd.concat([k, row]) if k is not None else row)
+        if mv["kse100"]["value"]:
             meta["kse_close"] = mv["kse100"]["value"]
         X.save("market.json", mv)
     mv = X.load("market.json", {})
