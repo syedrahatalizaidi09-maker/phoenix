@@ -84,6 +84,8 @@ def pick_jobs(now: datetime, meta: dict) -> list[str]:
         jobs.append("maintenance")
     if "live" not in jobs:
         jobs.append("night")
+    if not os.path.exists(X.DATA / "market.json") and "live" not in jobs and "close" not in jobs:
+        jobs.insert(0, "marketview")
     return jobs
 
 
@@ -408,7 +410,9 @@ def job_close(ctx, bootstrap=False):
         except Exception as e:  # noqa: BLE001
             log.warning("bootstrap market view failed: %s", e)
     if traded and not bootstrap:
-        append_today(board, list(base), today)
+        refresh_history(list(base) + ["KSE100"], only_missing=False)  # real OHLC from PSX
+        stale = [s_ for s_ in base if (load_hist(s_) is not None and load_hist(s_)["date"].iloc[-1].strftime("%Y-%m-%d") != today)]
+        append_today(board, stale, today)
         if meta.get("kse_w") is None or now.weekday() == 0:
             meta["kse_w"] = weights_kse100(meta)
         mv = market_view(board, base, now, meta)
@@ -783,6 +787,12 @@ def main(argv):
                 job_bootstrap(ctx); ctx["base"] = X.load("universe_base.json", {})
             elif j == "live":
                 job_live(ctx)
+            elif j == "marketview":
+                b_ = psx.live_board()
+                if not b_.empty:
+                    mv_ = market_view(b_, ctx["base"], now, meta)
+                    mv_["status"] = "closed"
+                    X.save("market.json", mv_)
             elif j == "close":
                 job_close(ctx); done["close"] = today
             elif j == "flows":

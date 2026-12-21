@@ -197,7 +197,7 @@ def fair_value(price: float, pe: float | None, dy: float | None, sector_pe: floa
     parts = []
     if pe and pe > 0 and sector_pe and sector_pe > 0:
         parts.append(("Sector P/E", price * max(0.5, min(2.0, sector_pe / pe)), 0.5))
-    if dy and dy > 0:
+    if dy and dy >= 4:  # dividend model only for real dividend payers
         r, g = (policy_rate + 5) / 100, 0.05
         parts.append(("Dividend model", (dy / 100 * price) * (1 + g) / max(r - g, 0.04), 0.3))
     if sma200 and sma200 > 0:

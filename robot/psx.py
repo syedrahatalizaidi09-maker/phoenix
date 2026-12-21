@@ -73,6 +73,8 @@ def live_board() -> pd.DataFrame:
         out = pd.DataFrame({"symbol": df[sym].astype(str).str.strip().str.upper().str.split().str[0]})
         for k, c in mapping.items():
             out[k] = pd.to_numeric(df[c].astype(str).str.replace(",", "").str.replace("%", ""), errors="coerce") if c else float("nan")
+        if out["current"].isna().all() and not out["ldcp"].isna().all() and not out["change"].isna().all():
+            out["current"] = out["ldcp"] + out["change"]
         if out["ldcp"].isna().all() and not out["change"].isna().all():
             out["ldcp"] = out["current"] - out["change"]
         if out["ldcp"].isna().all() and not out["change_pct"].isna().all():
