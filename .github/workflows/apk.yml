@@ -24,14 +24,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
       - name: Build APK
         run: |
           set -o pipefail
-          gradle -p android assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/platforms" || true
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            curl -sSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+            unzip -q -o /tmp/gradle.zip -d /tmp
+            /tmp/gradle-8.9/bin/gradle -p android assembleDebug --no-daemon --stacktrace
+          } 2>&1 | tee build.log
       - name: Copy APK
         run: |
           mkdir -p apk
