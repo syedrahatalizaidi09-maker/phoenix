@@ -1,2 +1,0 @@
-Failed at Mon Dec 21 20:11:46 UTC 2026
-no build.log (failed before build)
