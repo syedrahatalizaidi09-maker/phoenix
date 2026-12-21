@@ -60,6 +60,9 @@ def screener() -> pd.DataFrame:
     if df is None or df.empty or "symbol" not in df.columns:
         return pd.DataFrame()
     df["symbol"] = df["symbol"].astype(str).str.strip().str.upper()
+    for c in ("market_cap", "price", "pe_ratio", "dividend_yield", "free_float", "volume_avg_30d", "change_1y_pct"):
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors="coerce").astype("float64")
     return df.drop_duplicates("symbol").set_index("symbol")
 
 

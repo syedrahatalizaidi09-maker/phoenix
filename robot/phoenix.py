@@ -282,6 +282,11 @@ def job_bootstrap(ctx):
     if k is not None and len(k):
         ctx["meta"]["kse_close"] = float(k["close"].iloc[-1])
     job_close(ctx, bootstrap=True)
+    for extra in (lambda: job_news(ctx, force=True), lambda: job_flows(ctx)):
+        try:
+            extra()
+        except Exception as e:  # noqa: BLE001
+            log.warning("bootstrap extra failed: %s", e)
 
 
 def job_live(ctx):
@@ -395,6 +400,13 @@ def job_close(ctx, bootstrap=False):
     today = now.strftime("%Y-%m-%d")
     board = psx.live_board()
     traded = not board.empty and board["volume"].fillna(0).sum() > 0
+    if traded and bootstrap:
+        try:
+            mv = market_view(board, base, now, meta)
+            mv["status"] = "closed"
+            X.save("market.json", mv)
+        except Exception as e:  # noqa: BLE001
+            log.warning("bootstrap market view failed: %s", e)
     if traded and not bootstrap:
         append_today(board, list(base), today)
         if meta.get("kse_w") is None or now.weekday() == 0:
@@ -424,7 +436,9 @@ def job_close(ctx, bootstrap=False):
     uni, new_sw, intra_setups = {}, [], []
     track = X.load("track.json", [])
     open_syms = {t["sym"] for t in track if t.get("status") in ("open", "pending") and t["type"] == "swing"}
+    bad = []
     for s, b in base.items():
+      try:
         raw = load_hist(s)
         if raw is None or len(raw) < 30:
             continue
@@ -433,7 +447,7 @@ def job_close(ctx, bootstrap=False):
         if not snap:
             continue
         sc = scr.loc[s].to_dict() if (not scr.empty and s in scr.index) else {}
-        sc = {k: (None if (isinstance(v, float) and np.isnan(v)) else v) for k, v in sc.items()}
+        sc = {k: (None if (not isinstance(v, str) and pd.api.types.is_scalar(v) and pd.isna(v)) else v) for k, v in sc.items()}
         sc["mc_rank"] = mcaps.get(s)
         spe = sec_pe.get(b["sector"])
         price = snap["close"]
@@ -458,6 +472,14 @@ def job_close(ctx, bootstrap=False):
         for t in track:
             if t["sym"] == s and t.get("status") in ("pending", "open"):
                 X.evaluate_signal(t, df)
+      except Exception as e:  # noqa: BLE001
+        import traceback
+        bad.append({"sym": s, "error": repr(e), "trace": traceback.format_exc()[-1200:]})
+    if bad:
+        errs = X.load("errors.json", [])
+        errs.insert(0, {"t": now.isoformat(timespec="minutes"), "job": "close-symbols", "error": f"{len(bad)} shares fail",
+                        "trace": "\n".join(f"{b['sym']}: {b['error']}" for b in bad[:10]) + "\n" + bad[0]["trace"]})
+        X.save("errors.json", errs[:20])
     X.save("universe.json", uni)
     track = [t for t in track if not (t["type"] == "intraday" and t["date"] == today)] + new_sw + intra_setups
     seen_ids, dedup = set(), []
@@ -785,7 +807,7 @@ def main(argv):
             X.save("errors.json", errs[:20])
     si = session_info(now)
     meta.update({"updated": now.isoformat(timespec="minutes"), "last_jobs": jobs,
-                 "status": "open" if si.get("open") else ("pre" if si.get("before") else "closed"),
+                 "status": "open" if si.get("open") else ("pre" if si.get("before") and now.time() >= dtime(8, 0) else "closed"),
                  "holdings_source": priv.get("source", "none")})
     al.close()
     X.save("meta.json", meta)

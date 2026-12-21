@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "*/10 3-11 * * 1-5"   # Mon-Fri 08:00-16:59 PKT, every 10 minutes (market time)
     - cron: "20 * * * *"          # every hour, day and night (news, closing, flows, plan, weekly)
+  push:
+    paths:
+      - "robot/**"
   workflow_dispatch:
     inputs:
       jobs:
