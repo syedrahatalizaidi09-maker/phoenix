@@ -1,0 +1,6 @@
+psxdata==1.2.0
+pandas>=2.2
+numpy>=1.26
+requests>=2.31
+lxml>=5.0
+beautifulsoup4>=4.12
