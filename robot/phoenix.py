@@ -235,6 +235,14 @@ def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict) -> d
     else:
         idx_pct = float(np.average(b["pct"].fillna(0), weights=b["value"].clip(lower=1)))
     kse_close = meta.get("kse_close") or 0
+    live_val = None
+    try:
+        t_ = psx.index_table("KSE100")
+        if t_ is not None and not t_.empty and "current_index" in t_.columns:
+            v_ = pd.to_numeric(t_["current_index"], errors="coerce").dropna()
+            live_val = float(v_.iloc[0]) if len(v_) and v_.iloc[0] > 1000 else None
+    except Exception:  # noqa: BLE001
+        live_val = None
     b["sector"] = [base[s]["sector"] for s in b.index]
     sec = b.groupby("sector").apply(lambda g: pd.Series({
         "pct": float(np.average(g["pct"].fillna(0), weights=g["value"].clip(lower=1))),
@@ -245,8 +253,9 @@ def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict) -> d
                      for s, r in d.iterrows()]
     return {
         "t": now.isoformat(timespec="minutes"),
-        "kse100": {"value": round(kse_close * (1 + idx_pct / 100), 2) if kse_close else None,
-                   "pct": round(idx_pct, 2), "prev": kse_close or None},
+        "kse100": {"value": round(live_val, 2) if live_val else (round(kse_close * (1 + idx_pct / 100), 2) if kse_close else None),
+                   "pct": round(idx_pct, 2),
+                   "prev": round(live_val / (1 + idx_pct / 100), 2) if live_val else (kse_close or None)},
         "breadth": {"up": int((b.pct > 0).sum()), "down": int((b.pct < 0).sum()), "flat": int((b.pct == 0).sum())},
         "sectors": [{"name": n, "pct": round(r.pct, 2), "value_cr": round(r.value / 1e7, 1)} for n, r in sec.iterrows()],
         "gainers": top(movers.head(6)), "losers": top(movers.tail(6).iloc[::-1]),
