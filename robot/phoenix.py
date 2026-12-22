@@ -1159,21 +1159,14 @@ def main(argv):
                 job_weekly(ctx); done["weekly"] = today
             elif j == "maintenance":
                 job_maintenance(ctx); done["maintenance"] = today
+            elif j == "testalert":
+                ok_ = X.ntfy("🔥 Phoenix test alert", "Agar yeh message aap ke phone par aa gaya to Phoenix ke alerts theek kaam kar rahe hain.", 4, "bird", APP_URL)
+                meta["ntfy_test"] = {"t": now.isoformat(timespec="minutes"), "ok": bool(ok_)}
             elif j == "companydebug":
-                import requests as _rq, io as _io
-                dbg = {}
-                for nm_, ua_ in (("mobile", C.UA), ("desktop", C.UA_DESKTOP)):
-                    rr = _rq.get("https://dps.psx.com.pk/company/LUCK", headers=ua_, timeout=25)
-                    dbg[nm_] = {"len": len(rr.text), "payouts": len(C.parse_company(rr.text).get("payouts") or [])}
-                r_ = _rq.get("https://dps.psx.com.pk/company/LUCK", headers=C.UA, timeout=25)
-                h_ = r_.text
-                try:
-                    tb = [list(map(str, t.columns))[:5] for t in pd.read_html(_io.StringIO(h_))]
-                except Exception as e_:  # noqa: BLE001
-                    tb = [repr(e_)]
+                h_ = C.get_html("LUCK")
                 i_ = h_.find('id="payouts"')
-                X.save("debug_company.json", {"status": r_.status_code, "len": len(h_), "payouts_at": i_, "snippet": h_[i_:i_ + 1500] if i_ >= 0 else "",
-                                              "tables": tb, "parsed": C.parse_company(h_).get("payouts"), "ua": dbg})
+                X.save("debug_company.json", {"len": len(h_), "payouts_at": i_, "snippet": h_[i_:i_ + 900] if i_ >= 0 else h_[:300],
+                                              "parsed": len(C.parse_company(h_).get("payouts") or []) if h_ else None})
             elif j == "impact":
                 build_impact(ctx, ai=True)
             elif j == "sentiment":

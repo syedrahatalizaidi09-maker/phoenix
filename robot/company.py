@@ -149,13 +149,32 @@ def parse_company(html: str) -> dict:
     return out
 
 
-def fetch_company(sym: str, session: requests.Session | None = None) -> dict:
-    s = session or requests.Session()
+_PSX = None
+
+
+def get_html(sym: str, session: requests.Session | None = None) -> str:
+    """Company page via the psxdata session (PSX token + browser headers); falls back to plain requests."""
+    global _PSX
     try:
-        r = s.get(f"https://dps.psx.com.pk/company/{sym}", headers=UA, timeout=25)
-        if not r.ok or "BUSINESS DESCRIPTION" not in r.text:
+        from psxdata.scrapers.base import BaseScraper
+        if _PSX is None:
+            _PSX = BaseScraper()
+        r = _PSX._request("GET", f"https://dps.psx.com.pk/company/{sym}", headers={"X-Requested-With": ""})
+        if "BUSINESS DESCRIPTION" in r.text:
+            return r.text
+    except Exception as e:  # noqa: BLE001
+        log.info("company %s via psxdata failed: %s", sym, e)
+    s = session or requests.Session()
+    r = s.get(f"https://dps.psx.com.pk/company/{sym}", headers=UA_DESKTOP, timeout=25)
+    return r.text if r.ok else ""
+
+
+def fetch_company(sym: str, session: requests.Session | None = None) -> dict:
+    try:
+        html_ = get_html(sym, session)
+        if "BUSINESS DESCRIPTION" not in html_:
             return {}
-        d = parse_company(r.text)
+        d = parse_company(html_)
         d["sym"] = sym
         d["fetched"] = datetime.now().strftime("%Y-%m-%d")
         return d
