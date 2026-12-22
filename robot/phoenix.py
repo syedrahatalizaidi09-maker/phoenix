@@ -1159,6 +1159,21 @@ def main(argv):
                 job_weekly(ctx); done["weekly"] = today
             elif j == "maintenance":
                 job_maintenance(ctx); done["maintenance"] = today
+            elif j == "companydebug":
+                import requests as _rq, io as _io
+                dbg = {}
+                for nm_, ua_ in (("mobile", C.UA), ("desktop", C.UA_DESKTOP)):
+                    rr = _rq.get("https://dps.psx.com.pk/company/LUCK", headers=ua_, timeout=25)
+                    dbg[nm_] = {"len": len(rr.text), "payouts": len(C.parse_company(rr.text).get("payouts") or [])}
+                r_ = _rq.get("https://dps.psx.com.pk/company/LUCK", headers=C.UA, timeout=25)
+                h_ = r_.text
+                try:
+                    tb = [list(map(str, t.columns))[:5] for t in pd.read_html(_io.StringIO(h_))]
+                except Exception as e_:  # noqa: BLE001
+                    tb = [repr(e_)]
+                i_ = h_.find('id="payouts"')
+                X.save("debug_company.json", {"status": r_.status_code, "len": len(h_), "payouts_at": i_, "snippet": h_[i_:i_ + 1500] if i_ >= 0 else "",
+                                              "tables": tb, "parsed": C.parse_company(h_).get("payouts"), "ua": dbg})
             elif j == "impact":
                 build_impact(ctx, ai=True)
             elif j == "sentiment":
