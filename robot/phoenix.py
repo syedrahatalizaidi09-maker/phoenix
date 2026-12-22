@@ -1165,8 +1165,10 @@ def main(argv):
             elif j == "companydebug":
                 h_ = C.get_html("LUCK")
                 i_ = h_.find('id="payouts"')
-                X.save("debug_company.json", {"len": len(h_), "payouts_at": i_, "snippet": h_[i_:i_ + 900] if i_ >= 0 else h_[:300],
-                                              "parsed": len(C.parse_company(h_).get("payouts") or []) if h_ else None})
+                p1 = C.post_html("/company/payouts", {"symbol": "LUCK"})
+                p2 = C.post_html("/payouts", {"symbol": "", "count": 25, "offset": 0})
+                X.save("debug_company.json", {"len": len(h_), "company_payouts": p1[:1500], "market_payouts": p2[:3000],
+                                              "parsed": len(C.fetch_company("LUCK").get("payouts") or [])})
             elif j == "impact":
                 build_impact(ctx, ai=True)
             elif j == "sentiment":

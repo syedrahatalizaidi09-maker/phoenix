@@ -169,11 +169,28 @@ def get_html(sym: str, session: requests.Session | None = None) -> str:
     return r.text if r.ok else ""
 
 
+def post_html(path: str, data: dict) -> str:
+    """POST to a PSX AJAX endpoint (e.g. /company/payouts) through the psxdata session."""
+    global _PSX
+    try:
+        from psxdata.scrapers.base import BaseScraper
+        if _PSX is None:
+            _PSX = BaseScraper()
+        r = _PSX._request("POST", f"https://dps.psx.com.pk{path}", data=data)
+        return r.text
+    except Exception as e:  # noqa: BLE001
+        log.info("POST %s failed: %s", path, e)
+        return ""
+
+
 def fetch_company(sym: str, session: requests.Session | None = None) -> dict:
     try:
         html_ = get_html(sym, session)
         if "BUSINESS DESCRIPTION" not in html_:
             return {}
+        pay = post_html("/company/payouts", {"symbol": sym})
+        if pay and "<table" in pay:
+            html_ = html_ + pay  # payouts are loaded by the page's JavaScript; add them before parsing
         d = parse_company(html_)
         d["sym"] = sym
         d["fetched"] = datetime.now().strftime("%Y-%m-%d")
