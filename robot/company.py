@@ -213,14 +213,19 @@ def _bc_dates(txt: str):
 
 def market_payouts(count: int = 150) -> list[dict]:
     """Latest dividend / bonus / right announcements for the whole market (PSX /payouts list)."""
-    html_ = post_html("/payouts", {"symbol": "", "count": count, "offset": 0})
-    if "<table" not in html_:
+    frames = []
+    for off in range(0, count, 25):  # PSX serves 25 rows per request
+        html_ = post_html("/payouts", {"symbol": "", "count": 25, "offset": off})
+        if "<table" not in html_:
+            break
+        try:
+            frames.append(pd.read_html(io.StringIO(html_))[0])
+        except Exception as e:  # noqa: BLE001
+            log.info("market payouts parse failed: %s", e)
+            break
+    if not frames:
         return []
-    try:
-        t = pd.read_html(io.StringIO(html_))[0]
-    except Exception as e:  # noqa: BLE001
-        log.info("market payouts parse failed: %s", e)
-        return []
+    t = pd.concat(frames, ignore_index=True)
     out = []
     for _, r in t.iterrows():
         sym = str(r.get("Symbol", "")).strip().upper()
