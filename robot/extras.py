@@ -338,6 +338,8 @@ def load_private() -> dict:
     out = {"holdings": [], "settings": {}, "note": ""}
     key, pid = os.environ.get("FIREBASE_API_KEY", ""), os.environ.get("FIREBASE_PROJECT_ID", "")
     email_, pw = os.environ.get("PHOENIX_EMAIL", ""), os.environ.get("PHOENIX_PASSWORD", "")
+    out["fb_missing"] = [n for n, v in (("FIREBASE_API_KEY", key), ("FIREBASE_PROJECT_ID", pid),
+                                         ("PHOENIX_EMAIL", email_), ("PHOENIX_PASSWORD", pw)) if not v]
     if key and pid and email_ and pw:
         try:
             r = requests.post(f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={key}",
