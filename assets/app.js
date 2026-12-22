@@ -38,7 +38,7 @@ const S = {
   holdings: LS.get('phx_holdings', []), journal: LS.get('phx_journal', []), watch: LS.get('phx_watch', []), filters: LS.get('phx_filters', []),
   set: Object.assign({}, DEF_SET, LS.get('phx_settings', {})),
   ui: { sigTab: 'swing', divTab: 'upcoming', scr: { sector: '', pmin: '', pmax: '', pe: '', dy: '', score: '', trend: '', sort: 'score', q: '', nopump: true } , chat: LS.get('phx_chat', []), st: { idx: 'all', sector: '', sort: 'vol', q: '', n: 60 }, mvTab: 'active', annF: 'all', oppTab: 'opps', flP: 'day', fgR: '1Y' },
-  rowPx: {},
+  rowPx: {}, ai: {},
   user: null, seenAlerts: LS.get('phx_seen', '')
 };
 S.holdings.forEach(h => { if (!h.id) h.id = uid(); if (!h.type) h.type = 'long'; });
@@ -437,7 +437,7 @@ function vHomeOld() {
   ${login}
   ${news.length ? `${sectionHead(svg('chat', 18), 'Latest Business News')}<div class="hs">${news.map(n => `<a class="news" href="${esc(n.link)}" target="_blank" rel="noopener"><div class="row tiny" style="gap:6px">${(n.symbols || []).slice(0, 2).map(s => `<span class="pill">${s} <span class="${cls(dayPct(s))}">${dayPct(s) != null ? sgn(dayPct(s)) + '%' : ''}</span></span>`).join('')}${(n.sectors || []).slice(0, 1).map(s => `<span class="pill">${esc(s)}</span>`).join('')}</div><div class="tt">${esc(n.title)}</div><div class="sb tiny mut"><span>${esc(n.src)} · ${ago(n.t)}</span><span class="b ${n.dir === 'up' ? 'up' : n.dir === 'down' ? 'dn' : 'mut'}">${n.dir === 'up' ? '⬆ asar' : n.dir === 'down' ? '⬇ asar' : ''}</span></div></a>`).join('')}</div>` : ''}
   <div class="sb card" style="padding:12px 14px"><span class="h teal" style="font-size:18px">KSE100</span><span class="h num" style="font-size:18px;color:#5FE0CC">${k.value ? n2(k.value) : '–'}</span><span class="b ${cls(k.ch)}">${k.ch != null ? (k.ch < 0 ? '▼ ' : '▲ ') + sgn(k.ch) : ''}</span></div>
-  <div class="card ai"><div class="sb"><div class="lbl">✦ AI SUMMARY</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div><div class="txt" id="mktAI">${esc(sum?.text || 'Robot ki report ka intezar.')}</div></div>
+  <div class="card ai"><div class="sb"><div class="lbl">✦ AI SUMMARY</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div><div class="txt" id="mktAI">${esc(S.ai.mkt || sum?.text || 'Robot ki report ka intezar.')}</div></div>
   ${impactBlock(4)}
   ${myAlerts.length ? `<div class="sb"><div class="h" style="font-size:17px">Aap ki holdings</div><a class="small teal" href="#/holdings">Sab dekho ›</a></div>${myAlerts.map(alertRow).join('')}` : ''}
   ${opp.length ? `${sectionHead('🔥', 'Aaj ke mauqe', '#/opps')}<div class="card list" style="padding:2px 14px">${opp.map(it => `<a class="li" href="#/stock/${it.sym}"><div class="row" style="gap:10px">${avatar(it.sym, 1)}<div><div class="b">${it.sym} <span class="tiny mut">${esc(it.sector)}</span></div><div>${it.tags.map(tagHtml).join('')}</div></div></div><div style="text-align:right"><div class="b">${n2(price(it.sym) || it.price)}</div><div class="tiny mut">${esc(it.plan?.eta || '')}</div></div></a>`).join('')}</div>` : ''}
@@ -503,7 +503,7 @@ function vHome() {
   return `<div class="col">
   ${login}
   <div class="card ai"><div class="sb"><div class="lbl">✦ PHOENIX AI ASSISTANT</div><a class="small or" href="#/chat">Chat ›</a></div>
-   <div class="txt" id="mktAI">${esc(sum?.text || 'Robot ki report ka intezar.')}</div>
+   <div class="txt" id="mktAI">${esc(S.ai.mkt || sum?.text || 'Robot ki report ka intezar.')}</div>
    <form id="qf" class="row" style="margin-top:10px"><input id="qa" placeholder="Kuch bhi poochein…" aria-label="Phoenix se poochein" autocomplete="off" style="flex:1;min-height:42px;border-radius:12px;border:1px solid var(--aib);background:#0F0C0A;color:var(--tx);padding:0 12px"><button class="btn" aria-label="Poocho" style="width:46px;padding:0">${svg('send', 18, '#1A0E04')}</button></form>
    <div class="hs" style="margin-top:8px">${quick.map(q => `<button class="chip" data-act="askAI" data-q="${esc(q)}">${esc(q)}</button>`).join('')}<button class="chip" data-act="analyseMarket">✦ Market analyse karo</button></div></div>
   ${pf}${sigs}${opps}${evs}
@@ -839,7 +839,7 @@ function vRecovery() {
     ${r.verdict === 'avg' || r.verdict === 'hold' ? `<div class="plan tiny sub" style="line-height:1.6">🧮 ${bud}${best ? '<br>⭐ ' + best : ''}<br>Doosri kist tab jab price ${n2(x.u.snap?.sma20)} (20-din avg) ke upar band ho.</div>` : ''}
     ${r.peers.length ? `<div class="tiny sub">🔁 Switch ke liye isi sector mein behtar: ${r.peers.map(([s, v]) => `<a href="#/stock/${s}" class="b" style="color:var(--or2)">${s}</a> (score ${v.score.total})`).join(', ')}</div>` : ''}
     <div class="tiny mut">🎯 Bechne ki jagahein: breakeven ${n2(h.avg)} · resistance ${n2(x.u.snap?.resistance)} · fair value ${n2(x.u.fv?.fv)}. In par alert aayega.</div></div>`; }).join('') || '<div class="card empty">Koi share 3% se zyada loss mein nahi. 👍</div>'}
-  <button class="btn ghost" data-act="aiRecovery">✦ AI se poora recovery plan</button><div class="card ai" id="recAI" style="display:none"><div class="txt"></div></div></div>`;
+  <button class="btn ghost" data-act="aiRecovery">✦ AI se poora recovery plan</button><div class="card ai" id="recAI" style="${S.ai.rec ? '' : 'display:none'}"><div class="lbl">✦ AI RECOVERY PLAN</div><div class="txt">${esc(S.ai.rec || '')}</div></div></div>`;
 }
 
 function vPlan() {
@@ -904,7 +904,7 @@ function vStock(sym) {
   ${nums}${divs}${stockImpact(sym)}${timeline(sym, c)}
   ${peers.length ? `<div class="card"><div class="b small">Sector ke doosre shares</div><div class="tscroll"><table class="t" style="margin-top:6px"><tr><th>Share</th><th>Price</th><th>P/E</th><th>Div%</th><th>Score</th></tr>${peers.map(([s, v]) => `<tr><td><a href="#/stock/${s}" class="b">${s}</a></td><td>${n2(price(s) || v.price)}</td><td>${n2(v.pe, 1)}</td><td>${n2(v.dy, 1)}</td><td>${v.score?.total ?? '–'}</td></tr>`).join('')}</table></div></div>` : ''}
   ${fv.methods ? `<div class="card small sub">Fair value ke tareeqe: ${fv.methods.map(m => `${esc(m.name)} ${n2(m.value)}`).join(' · ')}</div>` : ''}
-  <div class="card ai"><div class="sb"><div class="lbl">✦ AI analysis</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseStock" data-s="${sym}">Analyse</button></div><div class="txt" id="stockAI">${esc(ruleText(sym))}</div></div>
+  <div class="card ai"><div class="sb"><div class="lbl">✦ AI analysis</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseStock" data-s="${sym}">Analyse</button></div><div class="txt" id="stockAI">${esc(S.ai['s:' + sym] || ruleText(sym))}</div></div>
   <button class="btn ghost" data-act="addFromStock" data-s="${sym}">+ Holdings mein daalo</button></div>`;
 }
 function timeline(sym, c) {
@@ -1202,14 +1202,14 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'analyseMarket') { const box = $('#mktAI'); box.textContent = 'AI soch raha hai…';
     const t = await ai('PSX ki abhi ki halat 5-6 jumlon mein: index, sectors, institutions, news ka asar, aur aage kya dekhna hai.', { live: S.live && { indices: S.live.indices, breadth: S.live.breadth, t: S.live.t }, sectors: S.d.market?.sectors, reports: S.d.reports, flows: S.d.flows?.smart_5d_by_sector, news: (S.d.news || []).slice(0, 10).map(n => n.title) });
-    box.textContent = t || 'AI ke liye Settings mein Gemini key daalein. Robot ki report: ' + (S.d.reports?.closing?.text || S.d.reports?.pulse?.[0]?.text || ''); }
+    box.textContent = t || 'AI ke liye Settings mein Gemini key daalein. Robot ki report: ' + (S.d.reports?.closing?.text || S.d.reports?.pulse?.[0]?.text || ''); if (t) S.ai.mkt = t; }
   else if (a === 'analyseStock') { const s = el.dataset.s, box = $('#stockAI'); box.textContent = 'AI soch raha hai…'; const h = await hist(s); const c = await comp(s);
     const t = await ai(`${s} ka analysis: kya yeh abhi khareedne, rakhne ya bechne layak hai aur kyun? Company ka kaam, numbers (sales/profit/EPS growth), valuation, dividend, catalysts aur timeline, pump risk, sector flow. Entry, stop-loss aur andazan waqt bhi.`, { stock: U(s), company: c && { desc: c.desc, fin_annual: c.fin_annual, fin_quarterly: c.fin_quarterly, ratios: c.ratios, payouts: c.payouts, announcements: c.announcements?.slice(0, 6) }, last_30_closes: h ? h.c.slice(-30) : null, sector_flow: S.d.flows?.smart_5d_by_sector?.[U(s)?.sector], mine: S.holdings.find(x => x.symbol === s) || null });
-    box.textContent = t || ruleText(s); }
+    box.textContent = t || ruleText(s); if (t) S.ai['s:' + s] = t; }
   else if (a === 'aiRecovery') { const box = $('#recAI'); box.style.display = ''; box.querySelector('.txt').textContent = 'AI soch raha hai…';
     const losers = S.holdings.map(holdingView).filter(x => (x.plPct || 0) < -3).map(x => { const r = recoveryOf(x); return { sym: x.h.symbol, qty: x.h.qty, avg: x.h.avg, price: x.p, pl: x.plPct, sector: x.u.sector, verdict: r?.vtxt, conditions: r?.conds, score: x.u.score, fv: x.u.fv, snap: x.u.snap }; });
     const t = await ai(`Mere loss wale shares ka recovery plan banao. Budget Rs ${S.set.avg_budget} (zaroorat ho to zyada ka bhi batao, risk ke saath). Har share: hold/average/switch/cut, kitne share kab, naya avg, breakeven, aur bechne ki jagahein. Aakhir mein poore portfolio ke liye 3 qadam.`, { losers, portfolio: portfolioContext() });
-    box.querySelector('.txt').textContent = t || 'AI ke liye Settings mein Gemini key daalein.'; }
+    box.querySelector('.txt').textContent = t || 'AI ke liye Settings mein Gemini key daalein.'; if (t) S.ai.rec = t; }
   else if (a === 'saveSettings') {
     Object.assign(S.set, { alert_level: $('#s_alert').value, quiet_start: $('#s_qs').value, quiet_end: $('#s_qe').value, intraday_push: $('#s_intra').checked, shariah_only: $('#s_sh').checked,
       fee: +$('#s_fee').value, cgt: +$('#s_cgt').value, wht: +$('#s_wht').value, avg_budget: +$('#s_bud').value, zakat: $('#s_zak').checked, cash: +$('#s_cash').value || 0, details: $('#s_det').checked, max_stock: +$('#s_ms').value, max_sector: +$('#s_mx').value, gemini_key: $('#s_key').value.trim(), gemini_model: $('#s_model').value.trim() });
@@ -1232,14 +1232,26 @@ function newAlerts() {
   fresh.slice(0, 2).reverse().forEach(a => toast(a.title, a.msg, 9000));
 }
 const busy = () => document.querySelector('.modal') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+const AUTO = new Set(['home', 'market', 'stocks', 'holdings', 'portfolio', 'opps', 'signals', '']);
+const curRoute = () => location.hash.split('?')[0].split('/')[1] || 'home';
+function softUpdate() {
+  // reading pages (recovery, stock, dividends, AI text...) are never rebuilt automatically: only prices change in place
+  document.querySelectorAll('[data-px]').forEach(el => {
+    const s = el.dataset.px, v = s === 'KSE100' ? indexVal('KSE100')?.value : price(s);
+    if (v == null) return; const old = parseFloat(el.textContent.replace(/,/g, ''));
+    el.textContent = s === 'KSE100' ? n0(v) : n2(v);
+    if (!isNaN(old) && old !== +n2(v).replace(/,/g, '')) { el.classList.add(v > old ? 'flash-up' : 'flash-dn'); setTimeout(() => el.classList.remove('flash-up', 'flash-dn'), 1500); }
+  });
+}
+function autoRender() { if (busy()) return; if (AUTO.has(curRoute()) && !document.querySelector('details[open]')) render(); else softUpdate(); }
 async function refresh() {
   await Promise.all([loadAll(), loadLive()]);
   if (S.holdings.length) await Promise.all([...new Set(S.holdings.map(h => h.symbol))].map(hist));
   if (S.hist.KSE100 === undefined) await hist('KSE100');
   newAlerts(); LS.set('phx_lastpx', S.lastPx);
-  if (!busy()) render();
+  autoRender();
 }
-async function liveTick() { if (document.hidden) return; await loadLive(); if (!busy()) render(); }
+async function liveTick() { if (document.hidden) return; await loadLive(); autoRender(); }
 window.addEventListener('hashchange', () => { if (document.querySelector('.modal')) { document.querySelector('.modal').remove(); } render(); window.scrollTo(0, 0); });
 (async () => {
   render(); await refresh(); fbInit();

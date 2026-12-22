@@ -740,6 +740,37 @@ def build_dividends(base: dict):
         comp[s] = {"name": nm, "sector": sec, "pattern": c.get("div_pattern"), "face": c.get("face"),
                    "history": hist[:8], "yearly_rs": yr, "price": price, "dy": (uni.get(s) or {}).get("dy"),
                    "eps": c.get("eps_last"), "next_est": {"month": nxt[0].strftime("%Y-%m"), "rs": nxt[1], "period": nxt[2]} if nxt else None}
+    # whole-market list from PSX (covers shares outside the analysed universe too)
+    try:
+        mk = C.market_payouts(150)
+        if mk:
+            X.save("payouts_market.json", {"t": X.now().isoformat(timespec="minutes"), "items": mk})
+        else:
+            mk = X.load("payouts_market.json", {}).get("items", [])
+    except Exception as e:  # noqa: BLE001
+        log.warning("market payouts failed: %s", e)
+        mk = []
+    seen = {(r["sym"], r["bc_start"], r["kind"]) for r in upcoming + actions}
+    for p in mk:
+        if not p.get("bc_start") or p["bc_start"] < today:
+            continue
+        s = p["sym"]
+        cj = X.load(f"company/{s}.json", {}) if (X.DATA / "company" / f"{s}.json").exists() else {}
+        face = None
+        try:
+            face = float(cj.get("face")) if cj.get("face") else None
+        except (TypeError, ValueError):
+            face = None
+        nm, sec = (names.get(s) or [p["name"], X.short_sector(p["sector_name"])])[:2]
+        for it in p["items"]:
+            if (s, p["bc_start"], it["kind"]) in seen:
+                continue
+            row = {"sym": s, "name": nm, "sector": sec, "kind": it["kind"], "pct": it["pct"],
+                   "rs": round(it["pct"] / 100 * (face or 10), 2) if it["kind"] == "cash" else None, "face_guess": face is None,
+                   "final": it.get("final"), "period": "", "announced": p["announced"], "ex_date": p["ex_date"], "last_buy": p["last_buy"],
+                   "bc_start": p["bc_start"], "bc_end": p["bc_end"], "shariah": bool((base.get(s) or {}).get("shariah")),
+                   "price": (uni.get(s) or {}).get("price")}
+            (upcoming if it["kind"] == "cash" else actions).append(row)
     upcoming.sort(key=lambda r: r["bc_start"])
     actions.sort(key=lambda r: r["bc_start"])
     X.save("dividends.json", {"t": X.now().isoformat(timespec="minutes"), "upcoming": upcoming, "actions": actions,
@@ -1162,6 +1193,8 @@ def main(argv):
             elif j == "testalert":
                 ok_ = X.ntfy("🔥 Phoenix test alert", "Agar yeh message aap ke phone par aa gaya to Phoenix ke alerts theek kaam kar rahe hain.", 4, "bird", APP_URL)
                 meta["ntfy_test"] = {"t": now.isoformat(timespec="minutes"), "ok": bool(ok_)}
+            elif j == "dividends":
+                build_dividends(ctx["base"])
             elif j == "companydebug":
                 h_ = C.get_html("LUCK")
                 i_ = h_.find('id="payouts"')

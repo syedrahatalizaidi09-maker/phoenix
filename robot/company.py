@@ -198,3 +198,42 @@ def fetch_company(sym: str, session: requests.Session | None = None) -> dict:
     except Exception as e:  # noqa: BLE001
         log.warning("company %s failed: %s", sym, e)
         return {}
+
+
+MKT_ITEM = re.compile(r"([\d.]+)\s*%?\s*(?:\(\s*([FIfi])\s*\))?\s*\(\s*([DBRdbr])\s*\)")
+
+
+def _bc_dates(txt: str):
+    t = str(txt)
+    m = re.findall(r"(\d{4}-\d{2}-\d{2})", t)
+    if m:
+        return [datetime.strptime(x, "%Y-%m-%d") for x in m]
+    return [datetime.strptime(x, "%d/%m/%Y") for x in re.findall(r"(\d{2}/\d{2}/\d{4})", t)]
+
+
+def market_payouts(count: int = 150) -> list[dict]:
+    """Latest dividend / bonus / right announcements for the whole market (PSX /payouts list)."""
+    html_ = post_html("/payouts", {"symbol": "", "count": count, "offset": 0})
+    if "<table" not in html_:
+        return []
+    try:
+        t = pd.read_html(io.StringIO(html_))[0]
+    except Exception as e:  # noqa: BLE001
+        log.info("market payouts parse failed: %s", e)
+        return []
+    out = []
+    for _, r in t.iterrows():
+        sym = str(r.get("Symbol", "")).strip().upper()
+        det = str(r.get("Dividend Announcement", ""))
+        items = [{"pct": float(m.group(1)), "final": (m.group(2) or "").upper() == "F",
+                  "kind": {"D": "cash", "B": "bonus", "R": "right"}[m.group(3).upper()]} for m in MKT_ITEM.finditer(det)]
+        items = [i for i in items if i["pct"] > 0]
+        bc = _bc_dates(r.get("Book Closure Date", ""))
+        start = bc[0] if bc else None
+        out.append({"sym": sym, "name": str(r.get("Company", "")), "sector_name": str(r.get("Sector", "")), "details": det.strip(),
+                    "announced": str(r.get("Date / Time of Announcement", "")), "items": items,
+                    "bc_start": start.strftime("%Y-%m-%d") if start else None,
+                    "bc_end": bc[-1].strftime("%Y-%m-%d") if bc else None,
+                    "ex_date": _bizdays_back(start, 1).strftime("%Y-%m-%d") if start else None,
+                    "last_buy": _bizdays_back(start, 2).strftime("%Y-%m-%d") if start else None})
+    return out
