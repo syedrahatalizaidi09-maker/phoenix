@@ -189,8 +189,9 @@ def news_impact(title: str, universe_names: dict) -> dict:
     sectors = [s for s, ws in SECTOR_WORDS.items() if any(w in t for w in ws)]
     syms = [s for s, nm in universe_names.items()
             if re.search(rf"\b{re.escape(s.lower())}\b", t) or (nm and len(nm) > 5 and nm.lower() in t)][:4]
-    market = any(w in t for w in MARKET_WORDS)
-    score = sum(w in t for w in POS) - sum(w in t for w in NEG)
+    has = lambda w: re.search(rf"\b{re.escape(w.strip())}\b", t) is not None  # noqa: E731
+    market = any(has(w) for w in MARKET_WORDS)
+    score = sum(has(w) for w in POS) - sum(has(w) for w in NEG)
     if "rate cut" in t or "cuts policy rate" in t or "cuts interest" in t:
         score += 2
     if "rate hike" in t or "raises policy rate" in t or "hikes" in t:

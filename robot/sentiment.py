@@ -86,7 +86,7 @@ def compute(kse: pd.DataFrame, hists: dict, foreign_5d_cr: float | None = None, 
     last = df.iloc[-1].to_dict()
     drivers = {kk: round(float(last[kk]), 1) for kk in DRIVERS if kk in last and pd.notna(last[kk])}
     if foreign_5d_cr is not None:
-        drivers["foreign"] = round(_clip(50 + foreign_5d_cr * 1.0), 1)
+        drivers["foreign"] = round(_clip(50 + 50 * float(np.tanh(foreign_5d_cr / 60))), 1)
     score = round(float(np.mean(list(drivers.values()))), 1)
 
     def back(n):

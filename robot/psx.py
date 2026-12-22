@@ -70,6 +70,18 @@ def _safe(fn, *a, default=None, **k):
 
 
 LAST_BOARD_COLS: list = []
+KNOWN: set = set()  # listed symbols (filled by the robot) to strip board suffixes like NC / XD / XB
+SUFFIXES = ("XDXBXR", "XDXB", "XDXR", "XBXR", "XD", "XB", "XR", "XA", "NC", "WU", "SPOT")
+
+
+def clean_symbol(sym: str) -> tuple[str, str]:
+    sym = str(sym).strip().upper().split()[0] if str(sym).strip() else ""
+    if not KNOWN or sym in KNOWN:
+        return sym, ""
+    for suf in SUFFIXES:
+        if sym.endswith(suf) and sym[: -len(suf)] in KNOWN:
+            return sym[: -len(suf)], suf
+    return sym, ""
 
 
 def _pick(cols, *keys, avoid=("bid", "offer", "ask", "vol")):
@@ -106,7 +118,8 @@ def live_board() -> pd.DataFrame:
             "bid": _pick(cols, "bid_price", "bid"), "bid_vol": _pick(cols, "bid_vol"),
             "ask": _pick(cols, "offer_price", "ask_price", "offer"), "ask_vol": _pick(cols, "offer_vol", "ask_vol"),
         }
-        out = pd.DataFrame({"symbol": df[sym].astype(str).str.strip().str.upper().str.split().str[0]})
+        cs = [clean_symbol(x) for x in df[sym].astype(str)]
+        out = pd.DataFrame({"symbol": [c[0] for c in cs], "flag": [c[1] for c in cs]})
         for k, c in mapping.items():
             out[k] = pd.to_numeric(df[c].astype(str).str.replace(",", "").str.replace("%", ""), errors="coerce") if c else float("nan")
         if out["current"].isna().all() and not out["ldcp"].isna().all() and not out["change"].isna().all():

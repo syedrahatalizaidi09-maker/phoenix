@@ -23,6 +23,8 @@ const IC = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   back: '<path d="M15 18l-6-6 6-6"/>', send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  mkt: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  list: '<path d="M4 6h10M4 12h7M4 18h5M17 5v14l3-3M17 19l-3-3"/>',
   filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'
 };
 const svg = (k, s = 22, c = 'currentColor', fill = 'none') => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${fill}" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
@@ -30,16 +32,18 @@ const flame = `<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true
 
 // ----------------------------------------------------------------- state
 const DEF_SET = { shariah_only: false, alert_level: 'important', quiet_start: '23:30', quiet_end: '07:30', intraday_push: false,
-  fee: 0.18, cgt: 15, wht: 15, zakat: false, max_stock: 15, max_sector: 30, monthly: 0, risk: 'medium', avg_budget: 100000, gemini_key: '', gemini_model: '' };
+  fee: 0.18, cgt: 15, wht: 15, zakat: false, max_stock: 15, max_sector: 30, monthly: 0, risk: 'medium', avg_budget: 100000, gemini_key: '', gemini_model: '', cash: 0, details: true };
 const S = {
   d: {}, hist: {}, comp: {}, live: null, lastPx: LS.get('phx_lastpx', {}),
   holdings: LS.get('phx_holdings', []), journal: LS.get('phx_journal', []), watch: LS.get('phx_watch', []), filters: LS.get('phx_filters', []),
   set: Object.assign({}, DEF_SET, LS.get('phx_settings', {})),
-  ui: { sigTab: 'swing', divTab: 'upcoming', scr: { sector: '', pmin: '', pmax: '', pe: '', dy: '', score: '', trend: '', sort: 'score', q: '', nopump: true } , chat: LS.get('phx_chat', []) },
+  ui: { sigTab: 'swing', divTab: 'upcoming', scr: { sector: '', pmin: '', pmax: '', pe: '', dy: '', score: '', trend: '', sort: 'score', q: '', nopump: true } , chat: LS.get('phx_chat', []), st: { idx: 'all', sector: '', sort: 'vol', q: '', n: 60 }, mvTab: 'active', annF: 'all', oppTab: 'opps', flP: 'day', fgR: '1Y' },
+  rowPx: {},
   user: null, seenAlerts: LS.get('phx_seen', '')
 };
 S.holdings.forEach(h => { if (!h.id) h.id = uid(); if (!h.type) h.type = 'long'; });
-const FILES = ['meta', 'market', 'universe', 'signals', 'reports', 'flows', 'news', 'alerts', 'symbols', 'opportunities', 'dividends'];
+const FILES = ['meta', 'market', 'universe', 'signals', 'reports', 'flows', 'news', 'alerts', 'symbols', 'opportunities', 'dividends', 'sentiment', 'announcements', 'impact'];
+
 async function getJSON(p, bust = true) { const r = await fetch(bust ? `${p}?t=${Date.now()}` : p, { cache: 'no-store' }); if (!r.ok) throw new Error(p); return r.json(); }
 async function loadAll() { await Promise.all(FILES.map(f => getJSON(`data/${f}.json`).then(j => { S.d[f] = j; }).catch(() => { S.d[f] = S.d[f] || null; }))); }
 async function loadLive() {
@@ -51,10 +55,45 @@ async function comp(sym) { if (S.comp[sym] !== undefined) return S.comp[sym]; tr
 const U = s => (S.d.universe || {})[s] || null;
 const SYMINFO = s => (S.d.symbols || {})[s] || null;
 const liveAge = () => S.live?.t ? (Date.now() - new Date(S.live.t)) / 1000 : 1e9;
+
 const liveFresh = () => liveAge() < 15 * 60;
-function price(sym) { const lp = liveFresh() && S.live?.prices?.[sym]; if (lp) return lp[0]; const l = S.d.market?.live?.[sym]; return l ? l[0] : U(sym)?.price ?? null; }
-function dayPct(sym) { const lp = liveFresh() && S.live?.prices?.[sym]; if (lp) return lp[1]; const l = S.d.market?.live?.[sym]; return l ? l[1] : null; }
-function indexVal(name) { const li = liveFresh() && S.live?.indices?.[name]; if (li) return { value: li.v, pct: li.pct }; if (name === 'KSE100' && S.d.market?.kse100) return S.d.market.kse100; return null; }
+// live.json is used whenever it is at least as new as the robot's market.json (also after the close)
+const liveUse = () => !!(S.live && S.live.prices && S.live.t && (!S.d.market?.t || String(S.live.t).slice(0, 16) >= String(S.d.market.t).slice(0, 16)));
+function Q(sym) {
+  const L = liveUse() ? S.live : null, r = L?.prices?.[sym];
+  if (r) {
+    const [p, pct, vol, ldcp0, bid, bidv, ask, askv] = r;
+    const ldcp = ldcp0 ?? (pct != null ? p / (1 + pct / 100) : null);
+    return { p, pct, vol, ldcp, bid, bidv, ask, askv, hi: L.hi?.[sym] ?? null, lo: L.lo?.[sym] ?? null, open: L.open?.[sym] ?? null, flag: L.flags?.[sym] || '', ch: ldcp != null ? p - ldcp : null };
+  }
+  const m = S.d.market?.live?.[sym];
+  if (m) { const [p, pct, vol] = m; const ldcp = pct != null ? p / (1 + pct / 100) : null; return { p, pct, vol, ldcp, ch: ldcp != null ? p - ldcp : null }; }
+  const u = U(sym); if (u?.price) return { p: u.price, pct: null, vol: null, ldcp: null, ch: null };
+  return null;
+}
+
+function price(sym) { return Q(sym)?.p ?? null; }
+
+function dayPct(sym) { return Q(sym)?.pct ?? null; }
+function locks(ldcp) { if (!ldcp) return null; const d = Math.max(ldcp * 0.10, 1); const r = x => Math.round(x * 100 + 1e-6) / 100; return { up: r(ldcp + d), dn: Math.max(r(ldcp - d), 0.01) }; }
+function lockOf(q) {
+  const L = locks(q?.ldcp); if (!L || q.p == null) return null;
+  if (q.p >= L.up - 0.001) return 'U'; if (q.p <= L.dn + 0.001) return 'L';
+  if (q.p >= L.up - (L.up - q.ldcp) * 0.2) return 'nu'; if (q.p <= L.dn + (q.ldcp - L.dn) * 0.2) return 'nl'; return null;
+}
+
+function indexVal(name) {
+  const li = liveUse() && S.live?.indices?.[name];
+  if (li) return { value: li.v, pct: li.pct, prev: li.prev, ch: li.ch ?? (li.v - li.prev), hi: li.hi, lo: li.lo };
+  if (name === 'KSE100' && S.d.market?.kse100) { const k = S.d.market.kse100; return { ...k, ch: k.prev ? k.value - k.prev : null }; }
+  return null;
+}
+const fmtVol = v => v == null ? '–' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : n0(v);
+const fmtBig = v => v == null ? '–' : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : n0(v);
+function avatar(sym, sm) { let h = 7; for (const c of String(sym)) h = (h * 31 + c.charCodeAt(0)) % 360; return `<div class="av${sm ? ' sm' : ''}" style="background:hsl(${h} 42% 30%)" aria-hidden="true">${esc(String(sym).slice(0, sm ? 2 : 3))}</div>`; }
+const pktTime = t => new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }).replace(',', '').toUpperCase();
+
+
 const px = (sym, v) => `<span data-px="${sym}">${n2(v)}</span>`;
 function saveAll() { LS.set('phx_holdings', S.holdings); LS.set('phx_journal', S.journal); LS.set('phx_watch', S.watch); LS.set('phx_filters', S.filters); LS.set('phx_settings', S.set); cloudSave(); }
 
@@ -180,13 +219,42 @@ function alertRow(a) {
   <div class="small sub" style="margin-top:3px;line-height:1.45">${esc(a.msg || a.m)}</div></div></div>`;
 }
 function liveBadge() {
-  const age = liveAge(), st = S.live?.status;
+  const st = liveUse() ? S.live.status : (S.d.meta?.status || 'closed'), age = liveAge();
   const time = S.live?.t ? new Date(S.live.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Karachi' }) : '';
-  if (S.live && st === 'open' && age < 150) return `<span class="live"><span class="ldot ld-g"></span><span class="up">LIVE · ${time}</span></span>`;
-  if (S.live && st === 'open' && age < 360) return `<span class="live"><span class="ldot ld-y"></span><span class="yl">Thora purana · ${time}</span></span>`;
-  const ms = S.d.meta?.status;
-  return `<span class="live"><span class="ldot ld-r"></span><span class="dn">${st === 'break' ? 'Break' : ms === 'pre' ? 'Pre-market' : 'Market band'}${time ? ' · ' + time : ''}</span></span>`;
+  if (st === 'open' && age < 150) return `<span class="live"><span class="ldot ld-g"></span><span class="up">LIVE · ${time}</span></span>`;
+  if (st === 'open' && age < 900) return `<span class="live"><span class="ldot ld-y"></span><span class="yl">Thora purana · ${time}</span></span>`;
+  return `<span class="live"><span class="ldot ld-r"></span><span class="dn">${st === 'break' ? 'Break' : st === 'pre' ? 'Pre-market' : 'Market band'}${time ? ' · ' + time : ''}</span></span>`;
 }
+function topBar() {
+  const st = liveUse() ? S.live.status : (S.d.meta?.status || 'closed'), age = liveAge();
+  const [lbl, dot] = st === 'open' ? ['OPEN', age < 150 ? 'ld-g' : 'ld-y'] : st === 'break' ? ['BREAK', 'ld-y'] : st === 'pre' ? ['PRE-OPEN', 'ld-y'] : ['CLOSED', 'ld-m'];
+  const k = indexVal('KSE100') || {};
+  const t = liveUse() ? S.live.t : (S.d.market?.t || S.d.meta?.updated);
+  return `<div class="top"><div class="brand"><div class="row" style="gap:8px">${flame}<span class="nm">phoenix</span></div>
+  <div class="row" style="gap:4px"><button class="shbtn ${S.set.shariah_only ? 'on' : ''}" data-act="shToggle" aria-pressed="${!!S.set.shariah_only}">☪ Shariah</button>
+  <a class="iconbtn" href="#/stocks" data-act="focusSearch" aria-label="Search">${svg('scr', 22)}</a><a class="iconbtn" href="#/chat" aria-label="Phoenix AI">${svg('chat', 21)}</a><a class="iconbtn" href="#/settings" aria-label="Settings">${svg('gear', 21)}</a></div></div>
+  <div class="strip"><span class="st">${lbl} <span class="ldot ${dot}"></span></span><span class="num">KSE100 <span data-px="KSE100">${k.value ? n0(k.value) : '–'}</span> <span class="${cls(k.ch)}">${k.ch != null ? sgn(k.ch, 0) + (k.ch < 0 ? '▼' : '▲') + sgn(k.pct) + '%' : ''}</span></span><span class="mut">${t ? pktTime(t) : ''}</span></div></div>`;
+}
+function stkRow(sym) {
+  const q = Q(sym) || {}, info = SYMINFO(sym), u = U(sym), name = u?.name || info?.[0] || '', lk = lockOf(q), L = locks(q.ldcp);
+  const dir = q.ch > 0 ? 'u' : q.ch < 0 ? 'd' : 'f';
+  const prev = S.rowPx[sym]; const fl = prev != null && q.p != null && prev !== q.p ? (q.p > prev ? ' rf-up' : ' rf-dn') : ''; S.rowPx[sym] = q.p;
+  const lkb = lk === 'U' ? '<span class="lk lk-u">🔒 UPPER LOCK</span>' : lk === 'L' ? '<span class="lk lk-d">🔒 LOWER LOCK</span>' : lk === 'nu' ? '<span class="lk lk-n">Upper lock qareeb</span>' : lk === 'nl' ? '<span class="lk lk-n">Lower lock qareeb</span>' : '';
+  return `<div class="stk${fl}" data-go="#/stock/${sym}" role="link" tabindex="0">${avatar(sym)}<div class="nm"><div class="s">${sym}${u?.shariah ? ' <span class="tiny up" title="Shariah">☪</span>' : ''}${q.flag ? `<span class="flag">${esc(q.flag)}</span>` : ''}</div><div class="n">${esc(name)}</div></div>
+  <div class="hl"><div><div class="l">HIGH</div><div class="v">${n2(q.hi)}</div></div><div><div class="l">LOW</div><div class="v">${n2(q.lo)}</div></div><div><div class="l">VOLUME</div><div class="v">${fmtVol(q.vol)}</div></div><div><div class="l">LDCP</div><div class="v">${n2(q.ldcp)}</div></div></div>
+  <div class="tri ${dir}"></div><div class="pr"><div class="p">${n2(q.p)}</div><div class="c ${cls(q.ch)}">${q.ch != null ? `${sgn(q.ch)} (${sgn(q.pct)}%)` : ''}</div></div>
+  ${S.set.details !== false ? `<div class="xline">${L ? `<span>🔒 ${n2(L.dn)} – ${n2(L.up)}</span>` : ''}${q.bid ? `<span>Bid <b class="sub">${n2(q.bid)}</b>×${n0(q.bidv)}</span>` : ''}${q.ask ? `<span>Ask <b class="sub">${n2(q.ask)}</b>×${n0(q.askv)}</span>` : ''}${lkb}</div>` : ''}</div>`;
+}
+function allSyms() {
+  const s = new Set(Object.keys((liveUse() && S.live.prices) || S.d.market?.live || {}));
+  if (!s.size) Object.keys(S.d.universe || {}).forEach(x => s.add(x));
+  return [...s];
+}
+function chgPill(ch, pct) { const d = ch > 0 ? 'u' : ch < 0 ? 'd' : 'f'; return `<span class="chg ${d}">${ch > 0 ? '▲' : ch < 0 ? '▼' : '•'} ${n2(Math.abs(pct ?? 0))}%</span>`; }
+function sectionHead(icon, title, link = '', linkTxt = 'View all') { return `<div class="sec-h"><div class="t"><span class="ib">${icon}</span>${title}</div>${link ? `<a href="${link}">${linkTxt} ›</a>` : ''}</div>`; }
+function zoneCls(z) { return { 'Extreme Fear': 'z-ef', 'Fear': 'z-f', 'Neutral': 'z-n', 'Greed': 'z-g', 'Extreme Greed': 'z-eg' }[z] || 'z-n'; }
+function zoneUr(z) { return { 'Extreme Fear': 'Shadeed khauf', 'Fear': 'Khauf', 'Neutral': 'Neutral', 'Greed': 'Laalach', 'Extreme Greed': 'Shadeed laalach' }[z] || z; }
+
 function shTag(u) { return u?.shariah ? '<span class="tag t-sh">Shariah ✓</span>' : ''; }
 function header(title, right = '') { return `<div class="sb" style="margin-bottom:12px"><h1>${title}</h1><div class="row">${right}</div></div>`; }
 function backHeader(title, sub = '') { return `<div class="row" style="margin-bottom:12px"><button class="iconbtn" onclick="history.back()" aria-label="Back">${svg('back', 18)}</button><div style="min-width:0"><div class="h" style="font-size:20px">${title}</div>${sub ? `<div class="tiny mut">${sub}</div>` : ''}</div></div>`; }
@@ -194,36 +262,278 @@ const TAGS = { swing: 'Swing', momentum: 'Momentum ⚡', value: 'Value', dividen
 const tagHtml = t => `<span class="tg tg-${t}">${TAGS[t] || t}</span>`;
 
 // ------------------------------------------------------------------ views
+const KIND_TAG = { macro: ['Maeeshat / data', 't-info'], corporate: ['Company', 't-warn'], sector: ['Sector data', 't-buy'], market: ['Market', 't-info'], event: ['Event', 't-sell'], news: ['Khabar', 't-info'] };
+const arrowOf = d => d > 0 ? '<b class="up">⬆</b>' : d < 0 ? '<b class="dn">⬇</b>' : '<b class="mut">•</b>';
+function impactCard(it, compact) {
+  const mine = new Set(S.holdings.map(h => h.symbol)), mySec = new Set(S.holdings.map(h => U(h.symbol)?.sector).filter(Boolean));
+  const hit = it.shares.some(s => mine.has(s.sym)) || it.sectors.some(s => s.st >= 2 && mySec.has(s.sector));
+  const [kl, kc] = KIND_TAG[it.kind] || KIND_TAG.news;
+  return `<div class="card" style="${hit ? 'border-color:var(--aib)' : ''}"><div class="sb"><div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag ${kc}">${esc(it.label || kl)}</span>${hit ? '<span class="tag t-warn">Aap ki holding</span>' : ''}</div><span class="tiny mut">${esc(it.src || '')} · ${ago(it.t)}</span></div>
+  <div class="b" style="margin-top:6px;line-height:1.35">${it.link ? `<a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.title)}</a>` : esc(it.title)}</div>
+  ${it.sectors.length ? `<div class="col" style="gap:4px;margin-top:8px">${it.sectors.slice(0, compact ? 2 : 5).map(s => `<div class="small">${arrowOf(s.dir)} <b>${esc(s.sector)}</b> <span class="sub">${esc(s.why)}</span>${s.st >= 3 ? ' <span class="tag t-info">bara asar</span>' : ''}</div>`).join('')}</div>` : ''}
+  ${it.shares.length ? `<div class="chips" style="margin-top:8px">${it.shares.slice(0, compact ? 4 : 8).map(s => `<a class="pill" href="#/stock/${s.sym}" title="${esc(s.why)}">${s.dir > 0 ? '⬆' : s.dir < 0 ? '⬇' : '•'} ${s.sym}${mine.has(s.sym) ? ' ★' : ''}</a>`).join('')}</div>` : ''}</div>`;
+}
+function myImpact() {
+  const im = S.d.impact; if (!im || !S.holdings.length) return [];
+  const out = {};
+  for (const it of im.items.slice(0, 40)) {
+    for (const h of S.holdings) {
+      const s = h.symbol, sec = U(s)?.sector; if (out[s]) continue;
+      const sh = it.shares.find(x => x.sym === s), sc = it.sectors.find(x => x.sector === sec && x.st >= 2);
+      if (sh && sh.dir) out[s] = { s, d: sh.dir, why: `${it.label}: ${sh.why}` };
+      else if (sc && sc.dir) out[s] = { s, d: sc.dir, why: `${it.label}: ${sc.sector} (${sc.why})` };
+    }
+  }
+  return Object.values(out);
+}
+function impactBlock(n = 4) {
+  const im = S.d.impact; if (!im) return '';
+  const mi = myImpact(), top = im.items.slice().sort((a, b) => b.importance - a.importance || String(b.t).localeCompare(String(a.t))).slice(0, n);
+  return `${sectionHead('📰', 'Impact Desk', '#/impact')}
+  <div class="card ai"><div class="sb"><div class="lbl">✦ KHABRON, DATA AUR EVENTS KA ASAR</div><span class="tiny mut">${ago(im.summary?.t)}</span></div><div class="txt">${esc(im.summary?.text || '')}</div>
+  ${mi.length ? `<div style="margin-top:10px;border-top:1px solid var(--aib);padding-top:8px"><div class="lbl">AAP KI HOLDINGS PAR</div>${mi.map(x => `<div class="small" style="margin-top:4px">${arrowOf(x.d)} <a href="#/stock/${x.s}" class="b">${x.s}</a> <span class="sub">${esc(x.why)}</span></div>`).join('')}</div>` : ''}</div>
+  ${top.map(it => impactCard(it, true)).join('')}`;
+}
+function sectorPulse() {
+  const sp = S.d.impact?.sectors || []; if (!sp.length) return '';
+  const mx = Math.max(...sp.map(p => Math.abs(p.score)), 0.1);
+  return `<div class="card col" style="gap:8px"><div class="sb"><b>Khabron ka sector par asar</b><span class="tiny mut">pichle 4 din</span></div>${sp.slice(0, 10).map(p => `<div><div class="sb small"><span>${esc(p.sector)} <span class="tiny mut">${esc(p.why.join(' · '))}</span></span><b class="${cls(p.score)}">${p.score > 0 ? '⬆' : p.score < 0 ? '⬇' : '•'}</b></div><div class="bar" style="margin-top:4px;display:flex;${p.score < 0 ? 'justify-content:flex-end' : ''}"><div style="width:${Math.abs(p.score) / mx * 100}%;background:${p.score >= 0 ? 'var(--up)' : 'var(--dn)'}"></div></div></div>`).join('')}</div>`;
+}
+function vImpact() {
+  const im = S.d.impact, f = S.ui.impF || 'all';
+  if (!im) return `${backHeader('📰 Impact Desk')}<div class="card empty">Robot agli news run mein yeh banayega.</div>`;
+  const items = im.items.filter(it => f === 'all' || it.kind === f || (f === 'mine' && it.shares.some(s => S.holdings.some(h => h.symbol === s.sym))));
+  return `${backHeader('📰 Impact Desk', 'News · data · events · results · mergers → sectors aur shares')}<div class="col">
+  <div class="card ai"><div class="lbl">✦ SUMMARY</div><div class="txt">${esc(im.summary?.text || '')}</div></div>
+  ${sectorPulse()}
+  <div class="hs">${[['all', 'Sab'], ['mine', 'Meri holdings'], ['macro', 'Maeeshat/data'], ['corporate', 'Company'], ['sector', 'Sector data'], ['event', 'Events'], ['market', 'Market']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="impF" data-v="${k}">${l}</button>`).join('')}</div>
+  ${items.map(it => impactCard(it)).join('') || '<div class="card empty">Is filter mein kuch nahi.</div>'}
+  <div class="tiny mut" style="line-height:1.5">Asar PSX ke aam rawaiye ke usoolon se nikala jata hai (jaise rate cut → cement/autos ⬆, banks ⬇). Yeh imkaan hai, guarantee nahi.</div></div>`;
+}
+function stockImpact(sym) {
+  const im = S.d.impact; if (!im) return '';
+  const sec = U(sym)?.sector || SYMINFO(sym)?.[1];
+  const its = im.items.filter(it => it.shares.some(s => s.sym === sym) || it.sectors.some(s => s.sector === sec && s.st >= 1)).slice(0, 5);
+  if (!its.length) return '';
+  return `<div class="card"><div class="b small">📰 Khabron ka asar (${esc(sec || '')})</div><div class="col" style="gap:8px;margin-top:8px">${its.map(it => { const sh = it.shares.find(s => s.sym === sym), sc = it.sectors.find(s => s.sector === sec); const d = sh?.dir ?? sc?.dir ?? 0;
+    return `<div class="small">${arrowOf(d)} <span class="tag ${(KIND_TAG[it.kind] || KIND_TAG.news)[1]}">${esc(it.label)}</span> ${esc(it.title)}<div class="tiny sub" style="margin-top:2px">${esc(sh?.why || sc?.why || '')} · ${ago(it.t)}</div></div>`; }).join('')}</div></div>`;
+}
+function dayChart(series, prev, h = 170) {
+  if (!series || series.length < 2) return '';
+  const W = 360, vals = series.map(x => x[1]), all = prev ? [...vals, prev] : vals;
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * 0.12 || 1; lo -= pad; hi += pad;
+  const X = i => 4 + i / (series.length - 1) * (W - 84), Y = v => 8 + (hi - v) / (hi - lo) * (h - 16);
+  const last = vals[vals.length - 1], up = prev ? last >= prev : last >= vals[0], col = up ? '#22C08A' : '#F0484E';
+  const pts = series.map((x, i) => `${X(i).toFixed(1)},${Y(x[1]).toFixed(1)}`).join(' ');
+  const base = prev ? Y(prev) : h - 8;
+  const area = `M${X(0)},${base} L${pts.split(' ').join(' L')} L${X(series.length - 1)},${base} Z`;
+  const grid = [0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W - 80}" y1="${(h * f).toFixed(0)}" y2="${(h * f).toFixed(0)}" stroke="#2A2C33" stroke-dasharray="6 6"/>`).join('');
+  const ticks = [0, Math.floor(series.length / 2), series.length - 1].map(i => `<text x="${X(i)}" y="${h + 14}" fill="#8D919B" font-size="10" text-anchor="${i === 0 ? 'start' : i === series.length - 1 ? 'end' : 'middle'}">${series[i][0]}</text>`).join('');
+  return `<svg class="ch" viewBox="0 0 ${W} ${h + 18}" role="img" aria-label="Aaj ka chart">${grid}
+  <path d="${area}" fill="${col}" opacity=".14"/>${prev ? `<line x1="0" x2="${W - 80}" y1="${base}" y2="${base}" stroke="#B9BDC6" stroke-dasharray="3 4"/><rect x="${W - 78}" y="${base - 10}" width="76" height="20" rx="10" fill="none" stroke="#B9BDC6"/><text x="${W - 40}" y="${base + 4}" fill="#EEEFF2" font-size="10" font-weight="700" text-anchor="middle">Prev ${n0(prev)}</text>` : ''}
+  <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="${X(series.length - 1)}" cy="${Y(last)}" r="4" fill="${col}"/>${ticks}</svg>`;
+}
+function lineChart(vals, labels, h = 140, color) {
+  if (!vals || vals.length < 2) return '';
+  const W = 360; let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.1 || 1; lo -= pad; hi += pad;
+  const X = i => i / (vals.length - 1) * W, Y = v => 6 + (hi - v) / (hi - lo) * (h - 12);
+  const col = color || (vals[vals.length - 1] >= vals[0] ? '#22C08A' : '#F0484E');
+  return `<svg class="ch" viewBox="0 0 ${W} ${h + 16}" role="img" aria-label="Chart"><polyline points="${vals.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2"/>
+  ${labels ? `<text x="0" y="${h + 13}" fill="#8D919B" font-size="10">${esc(labels[0])}</text><text x="${W}" y="${h + 13}" fill="#8D919B" font-size="10" text-anchor="end">${esc(labels[labels.length - 1])}</text>` : ''}</svg>`;
+}
+function gauge(v, size = 300, mini = false) {
+  const cx = 150, cy = 150, R = 120, r0 = 78;
+  const ang = x => Math.PI * (1 - x / 100);
+  const pt = (x, rr) => [cx + rr * Math.cos(ang(x)), cy - rr * Math.sin(ang(x))];
+  const seg = (a, b, c, op) => { const [x1, y1] = pt(a, R), [x2, y2] = pt(b, R), [x3, y3] = pt(b, r0), [x4, y4] = pt(a, r0); return `<path d="M${x1},${y1} A${R},${R} 0 0 1 ${x2},${y2} L${x3},${y3} A${r0},${r0} 0 0 0 ${x4},${y4} Z" fill="${c}" opacity="${op}"/>`; };
+  const zs = [[0, 25, '#E0504A'], [25, 45, '#7A4A1A'], [45, 55, '#3A3D48'], [55, 75, '#1E4A3C'], [75, 100, '#173A30']];
+  const cur = zs.findIndex(z => v >= z[0] && v < z[1] + (z[1] === 100 ? 1 : 0));
+  const [nx, ny] = pt(Math.max(0, Math.min(100, v)), r0 + 22);
+  const labels = mini ? '' : [['EXTREME FEAR', 12.5, '#fff'], ['FEAR', 35, '#F5A33D'], ['NEUTRAL', 50, '#9AA0AE'], ['GREED', 65, '#22C08A'], ['EXTREME GREED', 87.5, '#3CE0A8']]
+    .map(([t, x, c]) => { const [lx, ly] = pt(x, (R + r0) / 2); const rot = 90 - x * 1.8; return `<text x="${lx}" y="${ly}" fill="${c}" font-size="${t.length > 8 ? 9 : 10}" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(${-rot} ${lx} ${ly})">${t}</text>`; }).join('');
+  const nums = [0, 25, 50, 75, 100].map(x => { const [tx, ty] = pt(x, r0 - 14); return `<text x="${tx}" y="${ty}" fill="#B9BDC6" font-size="11" text-anchor="middle" dominant-baseline="middle">${x}</text>`; }).join('');
+  return `<svg viewBox="0 0 300 ${mini ? 200 : 215}" width="${size}" style="max-width:100%;display:block;margin:0 auto" role="img" aria-label="Fear and Greed ${n0(v)}">
+  ${zs.map((z, i) => seg(z[0] + 0.6, z[1] - 0.6, z[2], i === cur ? 1 : 0.55)).join('')}${labels}${mini ? '' : nums}
+  <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#EEEFF2" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="${cx}" cy="${cy}" r="${mini ? 40 : 46}" fill="#1E1F24" stroke="#2A2C33"/><text x="${cx}" y="${cy + 2}" fill="#EEEFF2" font-family="Space Grotesk, Inter, sans-serif" font-size="${mini ? 34 : 44}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${n0(v)}</text></svg>`;
+}
+function utube(foreign, local, size = 180) {
+  const tot = Math.abs(foreign) + Math.abs(local) || 1;
+  const lf = Math.max(8, Math.min(92, 50 + foreign / tot * 42)), ll = Math.max(8, Math.min(92, 50 + local / tot * 42));
+  const H = 200, top = 20, bot = 150; const lvl = p => bot - (bot - top) * p / 100;
+  return `<svg viewBox="0 0 200 ${H}" width="${size}" style="display:block;margin:0 auto" role="img" aria-label="Foreign vs local paisa">
+  <path d="M40,${top} V150 A60,60 0 0 0 160,150 V${top}" fill="none" stroke="#5B6070" stroke-width="34" stroke-linecap="butt"/>
+  <path d="M40,${lvl(lf)} V150 A60,60 0 0 0 100,210" fill="none" stroke="#F2A93B" stroke-width="28" transform="translate(0,-0)" clip-path="inset(0 0 0 0)"/>
+  <path d="M100,210 A60,60 0 0 0 160,150 V${lvl(ll)}" fill="none" stroke="#2FA899" stroke-width="28"/>
+  <line x1="10" x2="190" y1="${lvl(50)}" y2="${lvl(50)}" stroke="#B9BDC6" stroke-dasharray="5 5"/>
+  <circle cx="100" cy="186" r="18" fill="#0E2B2A" stroke="#2FA899" stroke-width="2"/><text x="100" y="190" fill="#5FE0CC" font-size="10" font-weight="700" text-anchor="middle">PSX</text></svg>`;
+}
+function barsChart(rows, h = 120) {
+  if (!rows?.length) return '';
+  const W = 360, mx = Math.max(...rows.map(r => Math.abs(r[1]))) || 1, bw = W / rows.length;
+  return `<svg class="ch" viewBox="0 0 ${W} ${h + 16}" role="img" aria-label="Foreign flow 15 din"><line x1="0" x2="${W}" y1="${h / 2}" y2="${h / 2}" stroke="#2A2C33"/>
+  ${rows.map((r, i) => { const v = r[1], bh = Math.abs(v) / mx * (h / 2 - 4); return `<rect x="${i * bw + 3}" y="${v >= 0 ? h / 2 - bh : h / 2}" width="${bw - 6}" height="${Math.max(1.5, bh)}" rx="2" fill="${v >= 0 ? '#14A08C' : '#E0504A'}"/>`; }).join('')}
+  <text x="0" y="${h + 13}" fill="#8D919B" font-size="10">${esc(rows[0][0].slice(5))}</text><text x="${W}" y="${h + 13}" fill="#8D919B" font-size="10" text-anchor="end">${esc(rows[rows.length - 1][0].slice(5))}</text></svg>`;
+}
+function fgHistChart(hist, h = 190) {
+  if (!hist || hist.length < 2) return '';
+  const W = 360, L = 26, X = i => L + i / (hist.length - 1) * (W - L - 4), Y = v => 6 + (100 - v) / 100 * (h - 12);
+  const zl = [[75, 'Extreme Greed', '#3CE0A8'], [55, 'Greed', '#22C08A'], [45, 'Neutral', '#9AA0AE'], [25, 'Fear', '#F5A33D'], [0, 'Extreme Fear', '#F0645E']];
+  return `<svg class="ch" viewBox="0 0 ${W} ${h + 16}" role="img" aria-label="Sentiment over time"><defs><linearGradient id="fgg" x1="0" x2="0" y1="0" y2="${h}" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#22C08A"/><stop offset=".45" stop-color="#22C08A"/><stop offset=".5" stop-color="#6C7488"/><stop offset=".6" stop-color="#F5A33D"/><stop offset=".78" stop-color="#F0484E"/><stop offset="1" stop-color="#F0484E"/></linearGradient></defs>
+  ${[25, 45, 55, 75].map(v => `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2A2C33" stroke-dasharray="4 4"/>`).join('')}
+  ${[0, 25, 50, 75, 100].map(v => `<text x="0" y="${Y(v) + 4}" fill="#8D919B" font-size="10">${v}</text>`).join('')}
+  ${zl.map(([v, t, c]) => `<text x="${W - 4}" y="${Y(v === 0 ? 12 : v + 4) + 4}" fill="${c}" font-size="10" text-anchor="end" opacity=".8">${t}</text>`).join('')}
+  <polyline points="${hist.map((x, i) => `${X(i).toFixed(1)},${Y(x[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="url(#fgg)" stroke-width="2"/>
+  <circle cx="${X(hist.length - 1)}" cy="${Y(hist[hist.length - 1][1])}" r="5" fill="#F0484E"/>
+  <text x="${L}" y="${h + 13}" fill="#8D919B" font-size="10">${hist[0][0].slice(5)}</text><text x="${W}" y="${h + 13}" fill="#8D919B" font-size="10" text-anchor="end">${hist[hist.length - 1][0].slice(5)}</text></svg>`;
+}
+
 function vHome() {
-  const m = S.d.market || {}, rep = S.d.reports || {}, sig = S.d.signals || {};
-  const k = indexVal('KSE100') || {};
-  const br = (liveFresh() && S.live?.breadth) || m.breadth || {};
-  const hv = S.holdings.map(holdingView);
-  const myAlerts = hv.flatMap(x => x.alerts).slice(0, 3);
-  const feed = (S.d.alerts || []).slice(0, 5);
-  const st = S.d.meta?.status;
+  const rep = S.d.reports || {}, st = liveUse() ? S.live.status : S.d.meta?.status;
   const sum = st === 'open' ? rep.pulse?.[0] : (rep.closing && st !== 'pre' ? rep.closing : rep.premarket || rep.pulse?.[0]);
-  const spark = (() => { const h = S.hist.KSE100; if (!h) return ''; const c = h.c.slice(-40); const lo = Math.min(...c), hi = Math.max(...c); const pts = c.map((v, i) => `${(i / (c.length - 1) * 110).toFixed(1)},${(44 - (v - lo) / ((hi - lo) || 1) * 40).toFixed(1)}`).join(' '); return `<svg width="110" height="48" viewBox="0 0 110 48" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${(k.pct ?? 0) >= 0 ? '#3DDC97' : '#FF6B6B'}" stroke-width="2.5" stroke-linecap="round"/></svg>`; })();
-  const idx = [['KSE30', 'KSE-30'], ['KMI30', 'KMI-30'], ['ALLSHR', 'All Share']].map(([n, l]) => { const v = indexVal(n); return `<div><div class="tiny mut">${l}</div><div class="small b"><span data-px="${n}">${v ? n0(v.value) : '–'}</span></div><div class="tiny ${cls(v?.pct)}">${v ? sgn(v.pct) + '%' : ''}</div></div>`; }).join('');
-  const login = CFG.firebase?.apiKey && !S.user ? `<a class="card row" href="#/settings" style="border-color:var(--aib)"><div style="color:var(--or2)">🔐</div><div><div class="b small">Login karein</div><div class="tiny mut">Phone aur tablet mein ek jaisa data, aur robot khud holdings parhega</div></div></a>` : '';
-  const tiles = [['#/night', '🌙', 'Night Desk', 'Report, plan'], ['#/dividends', '💰', 'Dividends', 'Ex-dates'], ['#/flow', '🏦', 'Smart Money', 'Institutions'],
-    ['#/recovery', '🩺', 'Recovery', 'Loss ka hal'], ['#/journal', '📒', 'Journal', 'Trades record'], ['#/report', '📋', 'Signal report', 'Sahi/ghalat']];
+  const hv = S.holdings.map(holdingView), myAlerts = hv.flatMap(x => x.alerts).slice(0, 3);
+  const news = (S.d.news || []).slice(0, 12), k = indexVal('KSE100') || {};
+  const login = CFG.firebase?.apiKey && !S.user ? `<a class="card row" href="#/settings" style="border-color:var(--aib)"><div style="font-size:20px">🔐</div><div><div class="b small">Login karein</div><div class="tiny mut">Phone aur tablet mein ek jaisa data, aur robot khud holdings parhega</div></div></a>` : '';
+  const tiles = [['#/night', '🌙', 'Night Desk', 'Kal ka plan'], ['#/dividends', '💰', 'Dividends', 'Ex-dates'], ['#/flow', '🏦', 'Smart Money', 'FIPI/LIPI'],
+    ['#/recovery', '🩺', 'Recovery', 'Loss ka hal'], ['#/journal', '📒', 'Journal', 'Trades record'], ['#/fg', '🧭', 'Fear & Greed', S.d.sentiment ? n0(S.d.sentiment.score) + ' · ' + zoneUr(S.d.sentiment.zone) : '']];
+  const opp = (S.d.opportunities?.sectors || []).flatMap(s => s.items.map(i => ({ ...i, sector: s.name }))).filter(i => !S.set.shariah_only || i.shariah).slice(0, 4);
   return `<div class="col">
-  <div class="sb"><div class="row">${flame}<div><div class="h" style="font-size:20px;letter-spacing:.5px">PHOENIX</div><div>${liveBadge()}</div></div></div>
-  <div class="row"><a class="iconbtn" href="#/chat" aria-label="Phoenix AI">${svg('chat', 19)}</a><a class="iconbtn" href="#/settings" aria-label="Settings">${svg('gear', 19)}</a></div></div>
   ${login}
-  <div class="card"><div class="sb"><div><div class="tiny mut" style="letter-spacing:1px">KSE-100</div><div class="h" style="font-size:28px"><span data-px="KSE100">${k.value ? n2(k.value) : '–'}</span></div><div class="small b ${cls(k.pct)}">${k.pct !== undefined ? (k.pct >= 0 ? '▲ ' : '▼ ') + sgn(k.pct) + '%' : ''}</div></div>${spark}</div><div class="idx">${idx}</div></div>
-  <div class="grid3">
-   <div class="card stat" style="padding:10px"><div class="l">Breadth</div><div class="v"><span class="up">${br.up ?? '–'}</span> / <span class="dn">${br.down ?? '–'}</span></div><div class="tiny mut">up / down</div></div>
-   <div class="card stat" style="padding:10px"><div class="l">Trend (50 din)</div><div class="v">${sig.regime ? (sig.regime.ok ? '<span class="up">Positive</span>' : '<span class="dn">Kamzor</span>') : '–'}</div><div class="tiny mut">${sig.regime ? sig.regime.breadth + '% upar' : ''}</div></div>
-   <div class="card stat" style="padding:10px"><div class="l">Top sector</div><div class="v">${esc(m.sectors?.[0]?.name || '–')}</div><div class="tiny ${cls(m.sectors?.[0]?.pct)}">${m.sectors?.[0] ? sgn(m.sectors[0].pct) + '%' : ''}</div></div></div>
-  <div class="card ai"><div class="sb"><div class="lbl">✦ AI SUMMARY</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div>
-   <div class="txt" id="mktAI">${esc(sum?.text || 'Robot ki report ka intezar.')}</div></div>
-  <div class="tiles">${tiles.map(([h, i, t, s]) => `<a class="tile" href="${h}"><span class="ti">${i}</span><span class="tt">${t}</span><span class="ts">${s}</span></a>`).join('')}</div>
-  ${myAlerts.length ? `<div class="sb"><div class="h" style="font-size:16px">Aap ki holdings</div><a class="small mut" href="#/holdings">Sab dekho</a></div>${myAlerts.map(alertRow).join('')}` : ''}
-  <div class="sb"><div class="h" style="font-size:16px">Live alerts</div><a class="small mut" href="#/opps">Opportunities</a></div>
-  ${feed.length ? feed.map(alertRow).join('') : '<div class="card empty">Abhi koi alert nahi.</div>'}
+  ${news.length ? `${sectionHead(svg('chat', 18), 'Latest Business News')}<div class="hs">${news.map(n => `<a class="news" href="${esc(n.link)}" target="_blank" rel="noopener"><div class="row tiny" style="gap:6px">${(n.symbols || []).slice(0, 2).map(s => `<span class="pill">${s} <span class="${cls(dayPct(s))}">${dayPct(s) != null ? sgn(dayPct(s)) + '%' : ''}</span></span>`).join('')}${(n.sectors || []).slice(0, 1).map(s => `<span class="pill">${esc(s)}</span>`).join('')}</div><div class="tt">${esc(n.title)}</div><div class="sb tiny mut"><span>${esc(n.src)} · ${ago(n.t)}</span><span class="b ${n.dir === 'up' ? 'up' : n.dir === 'down' ? 'dn' : 'mut'}">${n.dir === 'up' ? '⬆ asar' : n.dir === 'down' ? '⬇ asar' : ''}</span></div></a>`).join('')}</div>` : ''}
+  <div class="sb card" style="padding:12px 14px"><span class="h teal" style="font-size:18px">KSE100</span><span class="h num" style="font-size:18px;color:#5FE0CC">${k.value ? n2(k.value) : '–'}</span><span class="b ${cls(k.ch)}">${k.ch != null ? (k.ch < 0 ? '▼ ' : '▲ ') + sgn(k.ch) : ''}</span></div>
+  <div class="card ai"><div class="sb"><div class="lbl">✦ AI SUMMARY</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div><div class="txt" id="mktAI">${esc(sum?.text || 'Robot ki report ka intezar.')}</div></div>
+  ${impactBlock(4)}
+  ${myAlerts.length ? `<div class="sb"><div class="h" style="font-size:17px">Aap ki holdings</div><a class="small teal" href="#/holdings">Sab dekho ›</a></div>${myAlerts.map(alertRow).join('')}` : ''}
+  ${opp.length ? `${sectionHead('🔥', 'Aaj ke mauqe', '#/opps')}<div class="card list" style="padding:2px 14px">${opp.map(it => `<a class="li" href="#/stock/${it.sym}"><div class="row" style="gap:10px">${avatar(it.sym, 1)}<div><div class="b">${it.sym} <span class="tiny mut">${esc(it.sector)}</span></div><div>${it.tags.map(tagHtml).join('')}</div></div></div><div style="text-align:right"><div class="b">${n2(price(it.sym) || it.price)}</div><div class="tiny mut">${esc(it.plan?.eta || '')}</div></div></a>`).join('')}</div>` : ''}
+  <div class="tiles">${tiles.map(([h, i, t, s]) => `<a class="tile" href="${h}"><span class="ti">${i}</span><span class="tt">${t}</span><span class="ts">${esc(s)}</span></a>`).join('')}</div>
+  ${annBlock(6)}
+  ${S.watch.length ? `${sectionHead('⭐', 'Watchlist', '#/stocks?w')}<div class="card" style="padding:0;overflow:hidden">${S.watch.slice(0, 6).map(stkRow).join('')}</div>` : ''}
+  ${sectionHead('🔔', 'Live alerts')}${(S.d.alerts || []).slice(0, 5).map(alertRow).join('') || '<div class="card empty">Abhi koi alert nahi.</div>'}
   </div>`;
+}
+const ANN_ICON = { 'Dividend': '💰', 'Bonus': '🎁', 'Right Shares': '🧾', 'Board Meeting': '🏛', 'Results': '📄', 'Material Info': '📢', 'Acquisition': '🤝', 'Merger': '🤝', 'Insider/Director': '👤', 'AGM': '🗳', 'EOGM': '🗳', 'Rating': '⭐', 'Book Closure': '📕', 'Notice': '📌' };
+function annBlock(n, full) {
+  const items = (S.d.announcements?.items || []), f = S.ui.annF || 'all', mine = new Set(S.holdings.map(h => h.symbol));
+  const list = items.filter(a => f === 'all' || (f === 'mine' ? mine.has(a.sym) : f === 'watch' ? S.watch.includes(a.sym) : a.tag === f)).slice(0, n);
+  const tags = ['all', 'mine', 'watch', 'Results', 'Board Meeting', 'Dividend', 'Material Info'];
+  return `${full ? '' : sectionHead('📣', 'Announcements', '#/ann')}
+  <div class="hs">${tags.map(t => `<button class="chip ${f === t ? 'on' : ''}" data-act="annF" data-v="${esc(t)}">${t === 'all' ? 'Sab' : t === 'mine' ? 'Meri holdings' : t === 'watch' ? 'Watchlist' : t}</button>`).join('')}</div>
+  <div class="card" style="padding:4px 14px">${list.map(a => `<a class="ann" href="#/stock/${a.sym}"><div class="tm">${esc(a.date.slice(5).split('-').reverse().join('/'))}</div>${avatar(a.sym, 1)}<div><div><b>${a.sym}</b><span class="atag">${esc(a.tag)}</span></div><div class="tt">${ANN_ICON[a.tag] || ''} ${esc(a.title)}</div></div></a>`).join('') || '<div class="empty">Abhi koi announcement nahi (robot company pages parh raha hai).</div>'}</div>`;
+}
+function vAnn() { return `${backHeader('📣 Announcements', 'Company pages se · ' + (S.d.announcements?.t ? ago(S.d.announcements.t) + ' pehle' : ''))}<div class="col">${annBlock(150, true)}</div>`; }
+
+function moversData() {
+  const syms = allSyms().map(s => ({ s, q: Q(s) })).filter(x => x.q && x.q.p != null && (!S.set.shariah_only || U(x.s)?.shariah));
+  const traded = syms.filter(x => (x.q.vol || 0) > 0);
+  return {
+    active: traded.slice().sort((a, b) => (b.q.vol || 0) - (a.q.vol || 0)),
+    gainers: traded.filter(x => x.q.pct > 0).sort((a, b) => b.q.pct - a.q.pct),
+    losers: traded.filter(x => x.q.pct < 0).sort((a, b) => a.q.pct - b.q.pct),
+    ulock: syms.filter(x => lockOf(x.q) === 'U').sort((a, b) => (b.q.vol || 0) - (a.q.vol || 0)),
+    llock: syms.filter(x => lockOf(x.q) === 'L').sort((a, b) => (b.q.vol || 0) - (a.q.vol || 0)), all: syms, traded
+  };
+}
+function vMarket() {
+  const k = indexVal('KSE100') || {}, md = moversData(), tab = S.ui.mvTab || 'active';
+  const series = liveUse() ? S.live.series?.KSE100 : null;
+  let chart = dayChart(series, k.prev);
+  if (!chart && S.hist.KSE100) { const h = S.hist.KSE100; chart = lineChart(h.c.slice(-60), [h.d.slice(-60)[0], h.d[h.d.length - 1]]) + '<div class="tiny mut">Pichle 60 din (aaj ka chart market khulne par)</div>'; }
+  const br = liveUse() && S.live.breadth ? S.live.breadth : (S.d.market?.breadth || {});
+  const bt = (br.up || 0) + (br.down || 0) + (br.flat || 0);
+  const ix = [['KSE30', 'KSE30'], ['ALLSHR', 'KSE ALL'], ['KMI30', 'KMI30']].map(([n, l]) => { const v = indexVal(n); return `<div class="icard" style="padding:10px"><div class="tiny mut b">${l}</div><div class="h num" style="font-size:16px;margin:4px 0">${v ? n2(v.value) : '–'}</div>${v ? `<div>${chgPill(v.ch, v.pct)}</div><div class="tiny b ${cls(v.ch)}" style="margin-top:4px">${sgn(v.ch)}</div>${v.hi ? `<div class="tiny mut" style="margin-top:6px">H ${n0(v.hi)} · L ${n0(v.lo)}</div>` : ''}` : '<div class="tiny mut">Data ka intezar</div>'}</div>`; }).join('');
+  const tabs = [['active', 'Active'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['ulock', 'Upper Lock'], ['llock', 'Lower Lock']];
+  const list = (md[tab] || []).slice(0, 12);
+  const fl = S.d.flows || {}, fd = fl.periods?.day, fgd = S.d.sentiment;
+  const secs = (S.d.market?.sectors || []).filter(s => s.name !== 'Others');
+  const secRows = [...secs.slice(0, 5), ...secs.slice(-5).reverse()];
+  const mx = Math.max(...secRows.map(s => Math.abs(s.pct)), 1);
+  return `<div class="col">
+  <div class="card"><div class="sb"><div class="small mut">KSE 100 Index</div><a class="small teal" href="#/stock/KSE100" style="display:none">Details ›</a></div>
+   <div class="row" style="gap:10px;align-items:baseline;flex-wrap:wrap"><span class="h num" style="font-size:30px">${k.value ? n2(k.value) : '–'}</span><span class="b ${cls(k.ch)}">${k.ch != null ? `${sgn(k.ch)} (${sgn(k.pct)}%)` : ''}</span></div>
+   <div class="small mut">${k.hi ? `Day's range ${n2(k.lo)} – ${n2(k.hi)} · ` : ''}Prev ${n2(k.prev)}</div>
+   ${k.hi && k.lo && k.hi > k.lo ? `<div class="range" style="margin:12px 0 14px"><div class="mk" style="left:${((k.value - k.lo) / (k.hi - k.lo) * 100).toFixed(1)}%"></div></div>` : ''}
+   <div style="margin-top:8px">${chart || '<div class="empty">Chart ka data aa raha hai…</div>'}</div></div>
+  ${sectionHead('📈', 'Indices')}<div class="grid3">${ix}</div>
+  ${sectionHead('📊', 'Top movers', `#/stocks?s=${tab === 'active' ? 'vol' : tab === 'gainers' ? 'gain' : tab === 'losers' ? 'lose' : tab}`)}
+  <div class="ul">${tabs.map(([kk, l]) => `<button class="${tab === kk ? 'on' : ''}" data-act="mvTab" data-v="${kk}">${l}${kk.includes('lock') ? ` (${md[kk].length})` : ''}</button>`).join('')}</div>
+  <div class="hs">${list.map(({ s, q }) => `<a class="mvc" href="#/stock/${s}"><div class="row" style="gap:8px">${avatar(s, 1)}<b>${s}</b></div><div class="h num" style="font-size:20px">${n2(q.p)}</div><div class="row" style="gap:6px">${chgPill(q.ch, q.pct)}<span class="small b ${cls(q.ch)}">${sgn(q.ch)}</span></div><div class="tiny mut">Vol ${fmtVol(q.vol)}</div></a>`).join('') || '<div class="card empty" style="flex:1">Is list mein abhi koi share nahi.</div>'}</div>
+  <div class="card"><div class="sb"><div class="h" style="font-size:17px">Market breadth</div><a class="small teal" href="#/stocks">${bt} traded ›</a></div>
+   ${bt ? `<div class="brd" style="margin-top:12px"><div style="flex:${br.up};background:var(--up)"></div><div style="flex:${Math.max(br.flat || 0, bt * 0.01)};background:#8D919B"></div><div style="flex:${br.down};background:var(--dn)"></div></div>
+   <div class="sb" style="margin-top:8px"><span class="b up">${br.up} up</span><span class="mut">${br.flat || 0} flat</span><span class="b dn">${br.down} down</span></div>` : '<div class="empty">Data ka intezar</div>'}</div>
+  ${sectionHead('⇄', 'Flows & sentiment', '', '')}
+  <div class="grid2"><a class="card" href="#/flow" style="padding:12px"><div class="sb"><b>FIPI · LIPI</b><span class="teal">›</span></div>${fd ? utube(fd.foreign_cr, -fd.foreign_cr, 130) : '<div class="empty">Shaam ko</div>'}
+   ${fd ? `<div class="sb" style="margin-top:4px"><div><div class="tiny" style="color:#F2A93B">Foreign</div><div class="b ${cls(fd.foreign_cr)}">${sgn(fd.foreign_cr, 1)} cr</div></div><div style="text-align:right"><div class="tiny teal">Local</div><div class="b ${cls(-fd.foreign_cr)}">${sgn(-fd.foreign_cr, 1)} cr</div></div></div><div class="tiny mut" style="margin-top:4px">${esc(fl.date || '')}</div>` : ''}</a>
+   <a class="card" href="#/fg" style="padding:12px"><div class="sb"><b>Fear & Greed</b><span class="teal">›</span></div>${fgd ? gauge(fgd.score, 150, true) + `<div class="sb" style="margin-top:4px"><span class="tag ${fgd.score < 45 ? 't-sell' : fgd.score > 55 ? 't-buy' : 't-info'}">${esc(fgd.zone)}</span><span class="small b ${cls(fgd.prev ? fgd.score - fgd.prev.v : 0)}">${fgd.prev ? (fgd.score - fgd.prev.v >= 0 ? '▲ ' : '▼ ') + n2(Math.abs(fgd.score - fgd.prev.v), 1) : ''}</span></div>` : '<div class="empty">Agli closing run ke baad</div>'}</a></div>
+  ${sectorPulse()}
+  ${secRows.length ? `${sectionHead('🏭', 'Sectors aaj')}<div class="card col" style="gap:8px">${secRows.map(s => `<div><div class="sb small"><span>${esc(s.name)}</span><b class="${cls(s.pct)}">${sgn(s.pct)}%</b></div><div class="bar" style="margin-top:4px;display:flex;${s.pct < 0 ? 'justify-content:flex-end' : ''}"><div style="width:${Math.abs(s.pct) / mx * 100}%;background:${s.pct >= 0 ? 'var(--up)' : 'var(--dn)'}"></div></div></div>`).join('')}</div>` : ''}
+  </div>`;
+}
+const ST_SORT = { vol: 'Highest Volume', gain: 'Top Gainers', lose: 'Top Losers', value: 'Highest Value', ulock: 'Upper Lock', llock: 'Lower Lock', near: 'Lock ke qareeb', alpha: 'A → Z', score: 'Phoenix Score', dy: 'Dividend yield' };
+function vStocks() {
+  const F = S.ui.st, q = (F.q || '').toUpperCase(), mine = new Set(S.holdings.map(h => h.symbol));
+  const sectors = [...new Set(Object.values(S.d.symbols || {}).map(v => v[1]).filter(Boolean))].sort();
+  let rows = allSyms().map(s => ({ s, q: Q(s), u: U(s), i: SYMINFO(s) })).filter(r => r.q && r.q.p != null);
+  if (F.idx === 'mine') { mine.forEach(s => { if (!rows.find(r => r.s === s)) rows.push({ s, q: Q(s) || {}, u: U(s), i: SYMINFO(s) }); }); }
+  rows = rows.filter(({ s, u, i }) => {
+    if (S.set.shariah_only && !u?.shariah) return false;
+    if (F.idx === 'kse100' && !u?.kse100) return false; if (F.idx === 'kse30' && !u?.kse30) return false; if (F.idx === 'kmi30' && !u?.kmi30) return false;
+    if (F.idx === 'shariah' && !u?.shariah) return false; if (F.idx === 'mine' && !mine.has(s)) return false; if (F.idx === 'watch' && !S.watch.includes(s)) return false;
+    if (F.sector && (u?.sector || i?.[1]) !== F.sector) return false;
+    if (q && !s.includes(q) && !String(u?.name || i?.[0] || '').toUpperCase().includes(q)) return false;
+    return true;
+  });
+  const key = { vol: r => r.q.vol || 0, gain: r => r.q.pct ?? -99, lose: r => -(r.q.pct ?? 99), value: r => (r.q.vol || 0) * r.q.p,
+    ulock: r => (lockOf(r.q) === 'U' ? 1e12 : 0) + (r.q.pct || 0) * 1e6 + (r.q.vol || 0) / 1e3, llock: r => (lockOf(r.q) === 'L' ? 1e12 : 0) - (r.q.pct || 0) * 1e6,
+    near: r => { const l = lockOf(r.q); return l === 'U' || l === 'L' ? 2 : l ? 1 : 0; }, alpha: r => -r.s.charCodeAt(0) * 1e4 - (r.s.charCodeAt(1) || 0) * 100 - (r.s.charCodeAt(2) || 0),
+    score: r => r.u?.score?.total ?? -1, dy: r => r.u?.dy ?? -1 }[F.sort || 'vol'];
+  rows.sort((a, b) => key(b) - key(a) || (b.q.vol || 0) - (a.q.vol || 0));
+  if (F.sort === 'ulock') rows = rows.filter(r => lockOf(r.q) === 'U'); if (F.sort === 'llock') rows = rows.filter(r => lockOf(r.q) === 'L');
+  if (F.sort === 'near') rows = rows.filter(r => lockOf(r.q));
+  const n = F.n || 60;
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
+  return `<div class="col" style="gap:10px">
+  <div class="srch"><span class="mut">${svg('scr', 18)}</span><input id="sq" value="${esc(F.q || '')}" placeholder="Share dhoondein (symbol ya naam)" autocomplete="off" aria-label="Share dhoondein"></div>
+  <div class="sel"><select data-st="idx" aria-label="Index" class="${F.idx && F.idx !== 'all' ? 'hi' : ''}">${opt('all', '📈 KSE All', F.idx)}${opt('kse100', 'KSE-100', F.idx)}${opt('kse30', 'KSE-30', F.idx)}${opt('kmi30', 'KMI-30', F.idx)}${opt('shariah', 'Shariah', F.idx)}${opt('mine', 'Meri holdings', F.idx)}${opt('watch', '⭐ Watchlist', F.idx)}</select>
+  <select data-st="sector" aria-label="Sector" class="${F.sector ? 'hi' : ''}">${opt('', '▦ All Sectors', F.sector)}${sectors.map(s => opt(s, s, F.sector)).join('')}</select>
+  <select data-st="sort" aria-label="Sort" class="hi">${Object.entries(ST_SORT).map(([kk, l]) => opt(kk, '⇅ ' + l, F.sort || 'vol')).join('')}</select></div>
+  <div class="sb tiny mut"><span>${rows.length} shares${S.set.shariah_only ? ' · Shariah' : ''}</span><a href="#/screener" class="teal b">Advanced screener (P/E, dividend, score) ›</a></div>
+  </div></div><div style="margin:8px 0 0;border-top:1px solid var(--line)">${rows.slice(0, n).map(r => stkRow(r.s)).join('') || '<div class="empty">Is filter mein koi share nahi.</div>'}
+  ${rows.length > n ? `<div style="padding:14px"><button class="btn ghost" style="width:100%" data-act="stMore">Aur ${Math.min(60, rows.length - n)} dikhao</button></div>` : ''}</div><div>`;
+}
+function vFG() {
+  const s = S.d.sentiment;
+  if (!s) return `${backHeader('PSX Fear & Greed')}<div class="card empty">Robot pehli closing run ke baad yeh index banayega.</div>`;
+  const rng = S.ui.fgR || '1Y', n = { '1M': 22, '3M': 66, '6M': 130, '1Y': 260 }[rng];
+  const hist = s.history.slice(-n), ch = hist.length > 1 ? hist[hist.length - 1][1] - hist[0][1] : 0;
+  const cmp = [['PREV CLOSE', s.prev], ['1 WEEK', s.week], ['1 MONTH', s.month], ['1 YEAR', s.year]];
+  const icons = { momentum: '↗', breadth: '⇅', strength: '▮▯', volume: '〰', volatility: '≋', advance: '±', foreign: '✈' };
+  const what = s.score < 25 ? 'Market mein shadeed khauf hai. Taareekh batati hai ke aise waqt mazboot shares sasti milti hain, lekin girawat aur bhi ho sakti hai. Kiston mein khareedna aur stop-loss rakhna behtar.' :
+    s.score < 45 ? 'Khauf ka mahol hai. Naye trades chhote rakhein, sirf mazboot setups lein.' : s.score <= 55 ? 'Market neutral hai. Har share ko us ke apne setup se dekhein.' :
+    s.score <= 75 ? 'Laalach barh raha hai. Profit book karne aur stop-loss upar karne ka socho.' : 'Shadeed laalach: market garam hai. Naye khareed mein ehtiyat, munafa mehfooz karo.';
+  return `${backHeader('PSX Fear & Greed', 'Phoenix ka apna index · ' + esc(s.date))}<div class="col">
+  <div class="card" style="background:radial-gradient(circle at 50% 30%,#2A1A18,#18191D 70%)">${gauge(s.score, 320)}
+   <div style="text-align:center"><div class="small teal b">● PSX SENTIMENT · ${esc(s.date)}</div><div class="h ${zoneCls(s.zone)}" style="font-size:34px;margin-top:6px">${esc(s.zone)}</div><div class="sub">${n2(s.score, 1)} out of 100 · ${zoneUr(s.zone)}</div></div>
+   <div class="grid4" style="margin-top:14px">${cmp.map(([l, v]) => `<div class="stat"><div class="l">${l}</div><div class="v">${v ? n2(v.v, 1) : '–'}</div><div class="tiny ${v ? zoneCls(v.zone) : ''}">${v ? esc(v.zone) : ''}</div></div>`).join('')}</div></div>
+  <div class="card ai"><div class="lbl">✦ IS KA MATLAB</div><div class="txt">${what}</div></div>
+  <div class="card"><div class="sb"><div><div class="h" style="font-size:18px">Sentiment over time</div><div class="tiny mut">${hist[0][0]} – ${hist[hist.length - 1][0]}</div></div><b class="${cls(ch)}">${sgn(ch, 1)} pts</b></div>
+   <div class="chips" style="margin:10px 0">${['1M', '3M', '6M', '1Y'].map(r => `<button class="chip ${rng === r ? 'on' : ''}" data-act="fgR" data-v="${r}">${r}</button>`).join('')}</div>${fgHistChart(hist)}</div>
+  <div class="card"><div class="h" style="font-size:18px">What's driving it</div>${s.drivers.map(d => `<div class="drv"><div class="ib">${icons[d.key] || '•'}</div><div><div class="b">${esc(d.name)}</div><div class="zbar" style="margin-top:10px"><div class="mk" style="left:${d.v}%;border-color:${d.v < 25 ? '#F0645E' : d.v < 45 ? '#F5A33D' : d.v <= 55 ? '#9AA0AE' : '#22C08A'}"></div></div><div class="tiny mut" style="margin-top:10px">${esc(d.about)}</div></div><div style="text-align:right"><div class="h" style="font-size:20px">${n2(d.v, 1)}</div><div class="small ${zoneCls(d.zone)}">${esc(d.zone)}</div></div></div>`).join('')}</div>
+  <div class="card small sub" style="line-height:1.6"><b>Zones:</b> 0–25 Extreme Fear · 25–45 Fear · 45–55 Neutral · 55–75 Greed · 75–100 Extreme Greed.<br>Yeh Phoenix ka apna formula hai (Investify ka nahi), is liye number un se mukhtalif ho sakta hai. Har closing par update hota hai.</div></div>`;
+}
+function quoteBlock(sym) {
+  const q = Q(sym) || {}, L = locks(q.ldcp), h = S.hist[sym];
+  let w52 = null; if (h && h.c?.length) { const c = h.c.slice(-250), hh = h.h ? h.h.slice(-250) : c, ll = h.l ? h.l.slice(-250) : c; w52 = [Math.min(...ll), Math.max(...hh)]; }
+  const rng = (lo, hi, v) => lo != null && hi != null && hi > lo && v != null ? `<div class="sb tiny mut"><span>${n2(lo)}</span><span>${n2(hi)}</span></div><div class="range" style="margin:4px 0 12px"><div class="mk" style="left:${Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100)).toFixed(1)}%"></div></div>` : '<div class="tiny mut">–</div>';
+  const lk = lockOf(q);
+  return `<div class="card"><div class="grid2"><div><div class="tiny mut">CURRENT</div><div class="h num ${cls(q.ch)}" style="font-size:28px">${px(sym, q.p)}</div></div><div><div class="tiny mut">VOLUME</div><div class="h num" style="font-size:24px;color:#8FB0FF">${q.vol != null ? n0(q.vol) : '–'}</div></div>
+   <div><div class="tiny mut">CHANGE</div><div class="b ${cls(q.ch)}" style="font-size:18px">${q.ch != null ? (q.ch < 0 ? '↓ ' : '↑ ') + sgn(q.ch) : '–'}</div></div><div><div class="tiny mut">CHANGE (%)</div><div class="b ${cls(q.ch)}" style="font-size:18px">${q.pct != null ? sgn(q.pct) + '%' : '–'}</div></div></div>
+   ${lk === 'U' || lk === 'L' ? `<div class="lk ${lk === 'U' ? 'lk-u' : 'lk-d'}" style="display:block;text-align:center;margin-top:10px;font-size:12px;padding:6px">🔒 ${lk === 'U' ? 'UPPER LOCK lag gaya: is price par bechne wale nahi' : 'LOWER LOCK lag gaya: is price par khareedne wale nahi'}</div>` : ''}
+   <div class="grid4" style="margin-top:12px"><div class="stat"><div class="l">Open</div><div class="v">${n2(q.open)}</div></div><div class="stat"><div class="l">LDCP</div><div class="v">${n2(q.ldcp)}</div></div><div class="stat"><div class="l">Upper lock</div><div class="v up">${L ? n2(L.up) : '–'}</div></div><div class="stat"><div class="l">Lower lock</div><div class="v dn">${L ? n2(L.dn) : '–'}</div></div></div>
+   <div class="grid2" style="margin-top:10px"><div class="plan"><div class="tiny mut">BUY (bid)</div><div class="b up">${n2(q.bid)} <span class="tiny mut">× ${q.bidv != null ? n0(q.bidv) : '–'}</span></div></div><div class="plan"><div class="tiny mut">SELL (offer)</div><div class="b dn">${n2(q.ask)} <span class="tiny mut">× ${q.askv != null ? n0(q.askv) : '–'}</span></div></div></div>
+   <div class="small b" style="margin-top:12px">Day's Range</div>${rng(q.lo, q.hi, q.p)}<div class="small b">52-Week Range</div>${rng(w52?.[0], w52?.[1], q.p)}
+   <div class="tiny mut">${liveUse() ? 'Live · ' + new Date(S.live.t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Karachi' }) : 'Aakhri close'} · High/Low Phoenix ki minute-readings se (broker se thora farq ho sakta hai)</div></div>`;
 }
 
 function planBox(p, sym) {
@@ -244,11 +554,11 @@ function sizeHint(sym, p) {
   const q = Math.max(0, Math.min(qty, cap)); return q ? `Size ka mashwara: ~${n0(q)} shares (portfolio ka 1% risk, max ${S.set.max_stock}%).` : '';
 }
 
-function vOpps() {
+function oppsBody() {
   const o = S.d.opportunities || {}, sh = S.set.shariah_only;
   const secs = (o.sectors || []).map(s => ({ ...s, items: s.items.filter(i => !sh || i.shariah) })).filter(s => s.items.length);
   const live = (S.d.signals?.momentum || []).filter(t => t.date === today());
-  return `${header('🔥 Opportunities', `<span class="tiny mut">${ago(o.t)}</span>`)}<div class="col">
+  return `<div class="col">
   <div class="small mut" style="margin-top:-6px;line-height:1.5">Sectors sab se mazboot pehle (momentum + institutions + news + score). Share par tap karein: entry, exit, timeline aur wajah.</div>
   ${live.length ? `<div class="card" style="border-color:#5A2222"><div class="b small" style="color:#FFB3B3">⚡ Aaj ke Momentum Burst (HIGH RISK)</div>${live.map(t => `<a class="li" href="#/stock/${t.sym}"><div><div class="b">${t.sym} <span class="tiny dn">+${t.pct}%</span></div><div class="tiny mut">Vol ${t.pace}x · ${t.news ? 'news ke saath' : 'bila wajah'} · SL ${n2(t.sl)}</div></div><span class="tiny">T1 ${n2(t.tp1)}</span></a>`).join('')}</div>` : ''}
   ${secs.map((s, i) => `<details class="sec" ${i < 3 ? 'open' : ''}><summary><div><div class="b">${esc(s.name)} <span class="tiny mut">· ${s.items.length} mauqe</span></div>
@@ -257,6 +567,15 @@ function vOpps() {
    <div style="margin-top:3px">${it.tags.map(tagHtml).join('')}</div><div class="tiny mut" style="margin-top:3px">${esc(it.plan?.eta || '')}${it.thin ? ' · ⚠️ kam liquidity' : ''}${it.rr > 0 && it.rr <= 10 ? ' · R:R 1:' + it.rr : ''}</div></div>
    <div style="text-align:right"><div class="b small">${px(it.sym, price(it.sym) || it.price)}</div><div class="tiny mut">Score ${it.score ?? '–'}</div></div></a>`).join('')}</div></details>`).join('') || '<div class="card empty">Robot ki agli closing run ke baad opportunities aayengi.</div>'}
   </div>`;
+}
+function vOpps() {
+  const tab = S.ui.oppTab || 'opps';
+  const tabs = [['opps', 'Mauqe'], ['swing', 'Swing'], ['mom', 'Momentum'], ['intra', 'Intraday'], ['long', 'Long term']];
+  const head = `<div class="sb"><h1>🔥 Mauqe & Signals</h1><span class="tiny mut">${ago((tab === 'opps' ? S.d.opportunities : S.d.signals)?.t)}</span></div>
+  <div class="ul">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="oppTab" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if (tab === 'opps') return `<div class="col">${head}${oppsBody()}</div>`;
+  S.ui.sigTab = tab;
+  return `<div class="col">${head}${signalsBody()}</div>`;
 }
 
 function etaLine(t) {
@@ -277,7 +596,7 @@ function sigCard(t) {
   <div class="sb" style="margin-top:12px"><div class="small mut">${mom ? 'Record: Signal report' : 'Tested win <b style="color:var(--tx)">46%</b> · R:R 1:2'} · ${st}</div>
   <button class="btn sm" data-act="took" data-id="${t.id}">Maine trade li</button></div></div>`;
 }
-function vSignals() {
+function signalsBody() {
   const sig = S.d.signals || {}, tab = S.ui.sigTab, sh = S.set.shariah_only;
   const filt = a => (a || []).filter(t => !sh || (U(t.sym)?.shariah ?? t.shariah));
   const tabs = [['swing', 'Swing'], ['mom', 'Momentum'], ['intra', 'Intraday'], ['long', 'Long']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="sigtab" data-v="${k}">${l}</button>`).join('');
@@ -301,7 +620,7 @@ function vSignals() {
     <div class="small sub" style="margin-top:4px">${esc(x.sector)} · Price ${n2(price(x.sym) || x.price)} · Fair value ${n2(x.fv)} (${x.gap > 0 ? x.gap + '% discount' : -x.gap + '% premium'})${x.dy ? ' · Dividend ' + n2(x.dy, 1) + '%' : ''}</div>
     <div class="tiny mut" style="margin-top:6px">⏱ 6–12 mahine · Exit: fair value, fundamental break ya trend toota</div></a>`).join('') || '<div class="card empty">Data ka intezar.</div>';
   }
-  return `${header('Signals', `<span class="tiny mut">${ago(sig.t)}</span>`)}<div class="col"><div class="tabs">${tabs}</div>${body}</div>`;
+  return body;
 }
 
 function holdRow(x, i) {
@@ -311,24 +630,39 @@ function holdRow(x, i) {
 }
 function vHoldings() {
   const hv = S.holdings.map(holdingView);
-  const tot = hv.reduce((a, x) => a + (x.val || 0), 0), cost = hv.reduce((a, x) => a + x.cost, 0), net = hv.reduce((a, x) => a + (x.net || 0), 0);
-  const todayPL = hv.reduce((a, x) => a + (x.val && dayPct(x.h.symbol) !== null ? x.val * dayPct(x.h.symbol) / (100 + dayPct(x.h.symbol)) : 0), 0);
+  const val = hv.reduce((a, x) => a + (x.val || 0), 0), cost = hv.reduce((a, x) => a + x.h.qty * x.h.avg, 0);
+  const tdy = hv.reduce((a, x) => { const q = Q(x.h.symbol); if (!q || q.ldcp == null || x.p == null) return a; const base = x.h.date && x.h.date >= today() ? x.h.avg : q.ldcp; return a + x.h.qty * (x.p - base); }, 0);
+  const prevVal = val - tdy, tot = val - cost, realized = S.journal.reduce((a, j) => a + (j.pnl || 0), 0);
+  const jcost = S.journal.reduce((a, j) => a + j.qty * j.buy, 0);
+  const box = (l, v, p) => `<div class="pnl ${v > 0 ? 'u' : v < 0 ? 'd' : 'f'}"><div class="l">${l} <span style="font-weight:500;font-size:10px">HOLDING</span></div><div class="v num">${sgn(v, 0)} <span style="font-size:15px">(${sgn(p)}%)</span></div></div>`;
+  const cash = +S.set.cash || 0;
+  const trades = hv.map((x, i) => [x, i]).filter(([x]) => x.h.type !== 'long'), losers = hv.filter(x => (x.plPct || 0) < -3).length;
+  const card = ([x, i]) => { const q = Q(x.h.symbol) || {}; const dpl = q.ldcp != null && x.p != null ? x.h.qty * (x.p - (x.h.date && x.h.date >= today() ? x.h.avg : q.ldcp)) : null; const tpl = x.p != null ? x.h.qty * (x.p - x.h.avg) : null;
+    return `<div class="hcard"><div data-go="#/stock/${x.h.symbol}" style="cursor:pointer"><div class="h" style="font-size:19px">${x.h.symbol}</div>${x.h.type !== 'long' ? `<span class="tag t-info">${TYPE_LBL[x.h.type]}</span>` : ''}<div class="k" style="margin-top:6px">PRICE</div><div class="v b" style="font-size:18px">${px(x.h.symbol, x.p)}</div><span class="tag ${HEALTH[x.health][1]}" style="margin-top:6px">${HEALTH[x.health][0]}</span></div>
+    <div><div class="k">TOTAL COST</div><div class="v">${n0(x.h.qty * x.h.avg)}</div><div class="k" style="margin-top:6px">AVG BUY</div><div class="v">${n2(x.h.avg)}</div><div class="k" style="margin-top:6px">SHARES</div><div class="v">${n0(x.h.qty)}</div></div>
+    <div><div class="k">MARKET VALUE</div><div class="v b" style="font-size:17px;color:#5FE0CC">Rs ${n0(x.val)}</div>
+     <div class="grid2" style="gap:6px;margin-top:6px"><div><div class="k">DAY'S P&L</div><div class="v b ${cls(dpl)}">${sgn(dpl, 0)}</div><div class="tiny ${cls(dpl)}">${q.pct != null ? sgn(q.pct) + '%' : ''}</div></div><div><div class="k">TOTAL P&L</div><div class="v b ${cls(tpl)}">${sgn(tpl, 0)}</div><div class="tiny ${cls(tpl)}">${sgn(x.plPct)}%</div></div></div>
+     <div class="tiny mut" style="margin-top:6px">SL ${n2(x.sl)}${x.h.tp1 ? ' · T1 ' + n2(x.h.tp1) : ''}${(x.plPct || 0) < -3 ? ` · <a href="#/recovery" class="or b">Kya karun? ›</a>` : ''}</div></div>
+    <div class="col" style="gap:10px;align-items:center"><button class="iconbtn box" data-go="#/stock/${x.h.symbol}" aria-label="${x.h.symbol} chart">${svg('sig', 18)}</button><button class="iconbtn box" data-act="sellH" data-i="${i}" aria-label="${x.h.symbol} becho" style="font-size:9px;font-weight:800;color:#5FE0CC">SELL</button><button class="iconbtn box" data-act="editHolding" data-i="${i}" aria-label="${x.h.symbol} edit">✎</button></div></div>`; };
   const bySec = {}; hv.forEach(x => { const s = x.u.sector || 'Others'; bySec[s] = (bySec[s] || 0) + (x.val || 0); });
-  const cols = ['#FF7A1A', '#F5C542', '#5B8CFF', '#3DDC97', '#C77DFF', '#FF6B6B', '#8A8F9C'];
-  const secs = Object.entries(bySec).sort((a, b) => b[1] - a[1]);
-  const idx = hv.map((x, i) => [x, i]);
-  const trades = idx.filter(([x]) => x.h.type !== 'long'), longs = idx.filter(([x]) => x.h.type === 'long');
-  const alerts = hv.flatMap(x => x.alerts), losers = hv.filter(x => (x.plPct || 0) < -3).length;
-  return `${header('My Holdings', '<button class="btn" data-act="addHolding">+ Add</button>')}<div class="col">
-  <div class="card ai"><div class="tiny" style="color:#C9A88C;letter-spacing:1px">PORTFOLIO VALUE</div><div class="h" style="font-size:30px">Rs ${n0(tot)}</div>
-   <div class="row small" style="gap:14px;flex-wrap:wrap;margin-top:4px"><div>Aaj <b class="${cls(todayPL)}">${sgn(todayPL, 0)}</b></div><div>Net P/L <b class="${cls(net)}">${sgn(net, 0)} (${cost ? sgn(net / cost * 100, 1) : 0}%)</b></div><div style="color:#C9A88C">CGT ${S.set.cgt}% + fees kaat kar</div></div>
-   ${tot ? `<div class="alloc">${secs.map(([s, v], i) => `<div style="width:${v / tot * 100}%;background:${cols[i % cols.length]}"></div>`).join('')}</div><div class="chips" style="margin-top:8px;gap:10px">${secs.map(([s, v], i) => `<span class="tiny" style="color:#C9A88C"><span style="color:${cols[i % cols.length]}">■</span> ${esc(s)} ${n0(v / tot * 100)}%</span>`).join('')}</div>` : ''}</div>
+  const cols = ['#FF7A1A', '#F5B83D', '#5B8CFF', '#22C08A', '#C77DFF', '#F0484E', '#8D919B'], secs = Object.entries(bySec).sort((a, b) => b[1] - a[1]);
+  return `<div class="col">
+  <div class="sb"><div><div class="tiny mut">PORTFOLIO</div><div class="h or" style="font-size:22px">My Portfolio</div></div><div style="text-align:right"><div class="tiny mut">CURRENT MARKET VALUE</div><div class="h num" style="font-size:26px;color:#5FE0CC"><span class="small">Rs.</span> ${n0(val)}</div></div></div>
+  <div class="grid2">${box("DAY'S P&L", tdy, prevVal ? tdy / prevVal * 100 : 0)}${box('TOTAL P&L', tot, cost ? tot / cost * 100 : 0)}</div>
+  <table class="sumt"><tr><th>SUMMARY</th><th>COST</th><th>P&L</th></tr>
+   <tr><td class="b">TOTAL</td><td>${n0(cost + jcost)}</td><td class="${cls(tot + realized)}">${sgn(tot + realized, 0)}</td></tr>
+   <tr><td class="teal">HOLDING</td><td>${n0(cost)}</td><td class="${cls(tot)}">${sgn(tot, 0)} <span class="tiny">(${cost ? sgn(tot / cost * 100) : '0'}%)</span></td></tr>
+   <tr><td class="teal">HISTORY</td><td>${jcost ? n0(jcost) : '-'}</td><td class="${cls(realized)}">${S.journal.length ? sgn(realized, 0) : '-'}</td></tr>
+   ${cash ? `<tr><td class="teal">CASH</td><td>${n0(cash)}</td><td class="b">Net worth ${n0(val + cash)}</td></tr>` : ''}</table>
+  ${val ? `<div><div class="alloc">${secs.map(([s, v], i) => `<div style="width:${v / val * 100}%;background:${cols[i % cols.length]}"></div>`).join('')}</div><div class="chips" style="margin-top:8px;gap:10px">${secs.map(([s, v], i) => `<span class="tiny mut"><span style="color:${cols[i % cols.length]}">■</span> ${esc(s)} ${n0(v / val * 100)}%</span>`).join('')}</div></div>` : ''}
   <div class="grid3"><a class="tile" href="#/recovery"><span class="ti">🩺</span><span class="tt">Recovery</span><span class="ts">${losers} loss mein</span></a><a class="tile" href="#/plan"><span class="ti">🧭</span><span class="tt">Plan</span><span class="ts">Rebalance</span></a><a class="tile" href="#/journal"><span class="ti">📒</span><span class="tt">Journal</span><span class="ts">${S.journal.length} trades</span></a></div>
-  ${alerts.slice(0, 6).map(alertRow).join('')}
-  ${trades.length ? `<div class="h" style="font-size:16px">Active trades (monitoring)</div><div class="card list" style="padding:4px 14px">${trades.map(([x, i]) => holdRow(x, i)).join('')}</div>` : ''}
-  <div class="h" style="font-size:16px">Holdings</div>
-  <div class="card list" style="padding:4px 14px">${longs.map(([x, i]) => holdRow(x, i)).join('') || '<div class="empty">Koi holding nahi. "+ Add" dabayen.</div>'}</div>
-  <div class="tiny mut" style="line-height:1.5">${S.user ? '☁️ Cloud sync on (' + esc(S.user.email) + '). Robot holdings khud parhta hai.' : 'Holdings sirf is phone mein. Settings mein login karein taake tablet aur robot ke saath sync ho.'}</div></div>`;
+  ${hv.flatMap(x => x.alerts).slice(0, 4).map(alertRow).join('')}
+  </div></div>
+  ${trades.length ? `<div class="holdhead" style="margin-top:14px"><div><span class="h" style="font-size:18px">ACTIVE TRADES</span> <span class="small">monitoring</span></div></div>${trades.map(card).join('')}` : ''}
+  <div class="holdhead" style="margin-top:14px"><div><span class="h" style="font-size:20px">HOLDING</span> <span class="small">Shares In Hand</span></div><button class="iconbtn" data-act="addHolding" aria-label="Add" style="color:#fff">+</button></div>
+  ${hv.map((x, i) => [x, i]).filter(([x]) => x.h.type === 'long').map(card).join('') || '<div class="empty">Koi holding nahi. Neeche wala + dabayen ya Settings mein "Backup wapas daalo".</div>'}
+  <div class="pg"><div class="tiny mut" style="line-height:1.5;margin-top:8px">P&L Investify ki tarah (fees/tax ke baghair). Bechne par Journal mein fees + CGT kaat kar asal munafa likha jata hai. ${S.user ? '☁️ Cloud sync on (' + esc(S.user.email) + ').' : 'Settings mein login karein taake tablet aur robot ke saath sync ho.'}</div></div>
+  <button class="fab" data-act="addHolding" aria-label="Naya share add karo">+</button><div>`;
 }
 
 function symOptions() {
@@ -448,6 +782,7 @@ function vPlan() {
 
 function vStock(sym) {
   const u = U(sym), si = SYMINFO(sym), p = price(sym), dp = dayPct(sym);
+  if (S.hist[sym] === undefined) hist(sym).then(() => location.hash === `#/stock/${sym}` && render());
   const c = S.comp[sym]; if (c === undefined) comp(sym).then(() => location.hash === `#/stock/${sym}` && render());
   const starred = S.watch.includes(sym);
   const head = `<div class="row"><button class="iconbtn" onclick="history.back()" aria-label="Back">${svg('back', 18)}</button>
@@ -464,14 +799,14 @@ function vStock(sym) {
   const dv = (S.d.dividends?.companies || {})[sym];
   const divs = dv ? `<div class="card"><div class="sb"><div class="b small">💰 Dividend</div><span class="tiny mut">${esc(dv.pattern || '')}</span></div><div class="list" style="margin-top:4px">${dv.history.slice(0, 5).map(h => `<div class="li"><div><div class="small b">${h.kind === 'cash' ? 'Rs ' + n2(h.rs) + ' / share' : h.pct + '% ' + h.kind}</div><div class="tiny mut">${esc(h.period)} · ex-date ${h.ex_date || '–'}</div></div><span class="tiny">${h.pct}%</span></div>`).join('')}</div>
    ${dv.next_est ? `<div class="tiny sub" style="margin-top:6px">Agla dividend ka andaza: ~${dv.next_est.month}, Rs ${n2(dv.next_est.rs)}</div>` : ''}</div>` : '';
-  if (!u) return `<div class="col">${head}<div class="card small sub" style="line-height:1.5">Is share ka score/chart abhi nahi (robot sirf bade + aap ke shares ka poora analysis karta hai). Holdings mein daalen to agli run se shuru.</div>${desc}${nums}${divs}${timeline(sym, c)}<button class="btn ghost" data-act="addFromStock" data-s="${sym}">+ Holdings mein daalo</button></div>`;
+  if (!u) return `<div class="col">${head}${quoteBlock(sym)}<div class="card small sub" style="line-height:1.5">Is share ka score/chart abhi nahi (robot sirf bade + aap ke shares ka poora analysis karta hai). Holdings mein daalen to agli run se shuru.</div>${desc}${nums}${divs}${stockImpact(sym)}${timeline(sym, c)}<button class="btn ghost" data-act="addFromStock" data-s="${sym}">+ Holdings mein daalo</button></div>`;
   const sn = u.snap || {}, fv = u.fv || {}, sc = u.score || {};
   const bars = [['Fundamentals', sc.fund], ['Valuation', sc.val], ['Technical', sc.tech], ['Smart money flow', sc.flow]];
   const col = v => v >= 65 ? 'var(--up)' : v >= 45 ? 'var(--yl)' : 'var(--dn)';
   hist(sym).then(h => { if (h && location.hash === `#/stock/${sym}`) drawChart(h, sn); });
   const pl = { low: ['Low', 'up'], medium: ['Medium', 'yl'], high: ['High', 'dn'] }[u.pump?.level || 'low'];
   const peers = Object.entries(S.d.universe || {}).filter(([s, v]) => v.sector === u.sector && s !== sym).sort((a, b) => (b[1].score?.total || 0) - (a[1].score?.total || 0)).slice(0, 5);
-  return `<div class="col">${head}
+  return `<div class="col">${head}${quoteBlock(sym)}
   <div class="card" style="padding:10px 12px"><canvas id="chart" height="150" aria-label="${sym} price chart" role="img"></canvas>
   <div class="sb tiny" style="margin-top:4px"><span class="dn">Resistance ${n2(sn.resistance)}</span><span class="mut">— 50 din avg</span><span class="up">Support ${n2(sn.support)}</span></div></div>
   ${opp ? `<div class="card" style="border-color:#1F4A37"><div class="sb"><div class="b small">🔥 Opportunity</div><div>${opp.tags.map(tagHtml).join('')}</div></div><div style="margin-top:8px">${planBox(opp.plan, sym)}</div>${opp.thin ? '<div class="tiny yl" style="margin-top:6px">⚠️ Volume kam: bechte waqt khareedar mushkil se mil sakta hai.</div>' : `<div class="tiny mut" style="margin-top:6px">Liquidity: ~Rs ${n2(opp.liq_cr)} crore rozana</div>`}</div>` : ''}
@@ -485,7 +820,7 @@ function vStock(sym) {
    <div class="card stat" style="padding:12px"><div class="l">Dividend yield</div><div class="v" style="font-size:16px">${u.dy ? n2(u.dy, 1) + '%' : '–'}</div><div class="tiny mut">Free float ${u.ff ? n0(u.ff) + '%' : '–'}</div></div>
    <div class="card stat" style="padding:12px"><div class="l">Trend · RSI</div><div class="v" style="font-size:16px">${{ up: 'Up', down: 'Down', side: 'Sideways' }[sn.trend] || '–'} · ${n0(sn.rsi)}</div></div>
    <div class="card stat" style="padding:12px"><div class="l">6 mahine · 1 saal</div><div class="v" style="font-size:16px"><span class="${cls(sn.r120)}">${sgn(sn.r120, 0)}%</span> · <span class="${cls(sn.r250)}">${sgn(sn.r250, 0)}%</span></div></div></div>
-  ${nums}${divs}${timeline(sym, c)}
+  ${nums}${divs}${stockImpact(sym)}${timeline(sym, c)}
   ${peers.length ? `<div class="card"><div class="b small">Sector ke doosre shares</div><div class="tscroll"><table class="t" style="margin-top:6px"><tr><th>Share</th><th>Price</th><th>P/E</th><th>Div%</th><th>Score</th></tr>${peers.map(([s, v]) => `<tr><td><a href="#/stock/${s}" class="b">${s}</a></td><td>${n2(price(s) || v.price)}</td><td>${n2(v.pe, 1)}</td><td>${n2(v.dy, 1)}</td><td>${v.score?.total ?? '–'}</td></tr>`).join('')}</table></div></div>` : ''}
   ${fv.methods ? `<div class="card small sub">Fair value ke tareeqe: ${fv.methods.map(m => `${esc(m.name)} ${n2(m.value)}`).join(' · ')}</div>` : ''}
   <div class="card ai"><div class="sb"><div class="lbl">✦ AI analysis</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseStock" data-s="${sym}">Analyse</button></div><div class="txt" id="stockAI">${esc(ruleText(sym))}</div></div>
@@ -561,19 +896,36 @@ function vDividends() {
 }
 
 function vFlow() {
-  const f = S.d.flows || {}, clients = ['Foreign', 'Funds', 'Banks', 'Individuals'], grid = f.grid || {};
+  const f = S.d.flows || {}, per = S.ui.flP || 'day', P = f.periods?.[per];
+  const clients = ['Foreign', 'Funds', 'Banks', 'Individuals'], grid = f.grid || {};
   const secs = Object.keys(grid).filter(s => s !== 'Others').sort((a, b) => clients.reduce((x, c) => x + Math.abs(grid[b][c] || 0), 0) - clients.reduce((x, c) => x + Math.abs(grid[a][c] || 0), 0)).slice(0, 10);
-  const cell = v => { v = v || 0; const a = Math.abs(v); const c = v > 0 ? (a > 5 ? ['#1C6B4A', '#E8FFF3'] : ['#123D2C', '#8FF0C4']) : v < 0 ? (a > 5 ? ['#7A2426', '#FFE5E5'] : ['#43191A', '#FFB3B3']) : ['#1B1E27', '#8A8F9C']; return `<div class="cell" style="background:${c[0]};color:${c[1]}">${v ? sgn(v, a >= 10 ? 0 : 1) : '0'}</div>`; };
-  const tdy = f.today_by_client || {};
-  const livep = liveFresh() ? S.live.prices : (S.d.market?.live || {});
-  const unusual = Object.entries(livep).map(([s, [p, pct, v]]) => ({ s, p, pct, v, r: (U(s)?.snap?.vavg20 ? v / U(s).snap.vavg20 : 0) })).filter(x => x.r >= 3).sort((a, b) => b.r - a.r).slice(0, 8);
-  return `${backHeader('🏦 Smart Money', 'NCCPL FIPI/LIPI · ' + (f.date ? 'aakhri din ' + f.date : 'intezar') + ' · 5-din net, Rs crore')}<div class="col">
-  <div class="card" style="padding:12px">${secs.length ? `<div class="heat"><div></div>${clients.map(c => `<div class="tiny mut" style="text-align:center">${c === 'Funds' ? 'M. Funds' : c === 'Individuals' ? 'Indiv.' : c}</div>`).join('')}${secs.map(s => `<div class="small b">${esc(s)}</div>${clients.map(c => cell(grid[s][c])).join('')}`).join('')}</div>
-  <div class="row tiny" style="margin-top:10px;gap:12px"><span class="up">■ Net buying</span><span class="dn">■ Net selling</span></div>` : '<div class="empty">Flows ka data shaam 6–7 baje ke baad aata hai.</div>'}</div>
-  <div class="card"><div class="b small">Aakhri din (Rs crore)</div><div class="grid4" style="margin-top:8px">${clients.map(c => `<div class="stat"><div class="l">${c}</div><div class="v ${cls(tdy[c])}">${sgn(tdy[c] || 0, 1)}</div></div>`).join('')}</div>
-  <div class="tiny mut" style="margin-top:8px;line-height:1.5">Data sector level par hota hai. Kis company mein institution aaya, yeh andaza sector flow + volume se lagaya jata hai.</div></div>
-  <div class="h" style="font-size:16px">Live unusual activity</div>
-  ${unusual.map(x => `<a class="card" href="#/stock/${x.s}" style="padding:12px"><div class="sb"><div class="b">${x.s}</div><div class="tiny b ${x.pct >= 0 ? 'up' : 'dn'}">${x.pct >= 0 ? 'Institutional buying ka imkaan' : 'Bari selling'}</div></div><div class="small sub" style="margin-top:4px">Volume ${n2(x.r, 1)}x · ${px(x.s, x.p)} (${sgn(x.pct)}%) · ${esc(U(x.s)?.sector || '')}</div></a>`).join('') || '<div class="card empty">Abhi koi ghair-mamooli volume nahi.</div>'}</div>`;
+  const cell = v => { v = v || 0; const a = Math.abs(v); const c = v > 0 ? (a > 5 ? ['#1C6B4A', '#E8FFF3'] : ['#123D2C', '#8FF0C4']) : v < 0 ? (a > 5 ? ['#7A2426', '#FFE5E5'] : ['#43191A', '#FFB3B3']) : ['#1F2126', '#8D919B']; return `<div class="cell" style="background:${c[0]};color:${c[1]}">${v ? sgn(v, a >= 10 ? 0 : 1) : '0'}</div>`; };
+  const usd = v => v == null ? '' : (Math.abs(v) >= 1 ? '$' + n2(Math.abs(v), 2) + 'M' : '$' + n0(Math.abs(v) * 1000) + 'K');
+  const fc = P?.foreign_cr ?? 0, fu = P?.foreign_usd_m;
+  const word = { day: 'aaj', week: 'is hafte', month: 'is mahine' }[per];
+  const streak = f.foreign_streak || 0;
+  const rows = P?.rows || [], mx = Math.max(...rows.map(r => Math.abs(r.cr)), 1);
+  const bar = r => `<div style="padding:8px 0"><div class="sb"><span>${esc(r.type)}</span><b class="${cls(r.cr)}">${sgn(r.cr, 1)} cr${r.usd_m ? ` <span class="tiny">(${r.cr < 0 ? '-' : '+'}${usd(r.usd_m)})</span>` : ''}</b></div>
+   <div style="position:relative;height:10px;background:#23252B;border-radius:5px;margin-top:6px"><div style="position:absolute;top:-3px;bottom:-3px;left:50%;width:2px;background:#8D919B"></div><div style="position:absolute;top:0;bottom:0;border-radius:5px;background:${r.cr >= 0 ? '#14A08C' : '#E0504A'};${r.cr >= 0 ? 'left:50%' : 'right:50%'};width:${Math.abs(r.cr) / mx * 50}%"></div></div></div>`;
+  const livep = (liveUse() && S.live.prices) || S.d.market?.live || {};
+  const unusual = Object.entries(livep).map(([s, r]) => ({ s, p: r[0], pct: r[1], v: r[2], x: (U(s)?.snap?.vavg20 ? r[2] / U(s).snap.vavg20 : 0) })).filter(x => x.x >= 3).sort((a, b) => b.x - a.x).slice(0, 8);
+  const fsec = Object.entries(f.foreign_by_sector_month || {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8);
+  return `${backHeader('FIPI / LIPI', 'NCCPL data · roz shaam ~6 baje')}<div class="col">
+  ${P ? `<div class="card" style="background:linear-gradient(180deg,#14201F,#18191D)">${utube(fc, -fc, 190)}
+   <div style="text-align:center"><div class="small teal b">● ${esc(f.date || '')}</div><div class="h num" style="font-size:36px">${sgn(fc, 1)} cr</div>
+   <div class="sub small" style="margin-top:4px">Foreign investors ne ${word} ${fc >= 0 ? 'khareeda' : 'becha'}: Rs ${n2(Math.abs(fc), 1)} crore${fu ? ` (${usd(fu)})` : ''}.</div>
+   ${streak && Math.abs(streak) >= 2 ? `<div class="tag ${streak > 0 ? 't-buy' : 't-sell'}" style="margin-top:8px;font-size:12px;padding:6px 12px">Foreign ${streak > 0 ? 'buying' : 'selling'} ${Math.abs(streak)} din se lagataar</div>` : ''}</div></div>` : '<div class="card empty">Client-wise data agli flows run (shaam) ke baad aayega.</div>'}
+  <div class="tabs teal">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<button class="${per === k ? 'on' : ''}" data-act="flP" data-v="${k}">${l}</button>`).join('')}</div>
+  ${P ? `<div class="grid3"><div class="stat"><div class="l">Foreign · FIPI</div><div class="v ${cls(fc)}">${sgn(fc, 1)} cr</div><div class="tiny mut">${fc >= 0 ? 'bought' : 'sold'} ${word}</div></div><div class="stat"><div class="l">Local · LIPI</div><div class="v ${cls(-fc)}">${sgn(-fc, 1)} cr</div><div class="tiny mut">${-fc >= 0 ? 'bought' : 'sold'} ${word}</div></div><div class="stat"><div class="l">KSE-100</div><div class="v">${n0(indexVal('KSE100')?.value)}</div><div class="tiny ${cls(indexVal('KSE100')?.pct)}">${sgn(indexVal('KSE100')?.pct)}%</div></div></div>
+  <div class="card"><div class="sb"><div class="h" style="font-size:18px">Kis ne khareeda, kis ne becha</div><span class="tiny mut">${word}</span></div><div class="sb tiny mut" style="margin-top:4px"><span>Selling</span><span>Buying</span></div>
+   <div class="small b" style="color:#F2A93B;margin-top:10px">FOREIGN</div>${rows.filter(r => r.side === 'foreign').map(bar).join('')}
+   <div class="small b teal" style="margin-top:12px">LOCAL</div>${rows.filter(r => r.side === 'local').map(bar).join('')}</div>` : ''}
+  ${f.foreign_daily?.length ? `<div class="card"><div class="h" style="font-size:18px">Foreign flow, pichle ${f.foreign_daily.length} din</div><div class="small mut">${esc(f.foreign_daily[f.foreign_daily.length - 1][0])} · <b class="${cls(f.foreign_daily[f.foreign_daily.length - 1][1])}">${sgn(f.foreign_daily[f.foreign_daily.length - 1][1], 1)} cr</b></div>${barsChart(f.foreign_daily)}</div>` : ''}
+  ${fsec.length ? `<div class="card"><div class="sb"><div class="h" style="font-size:18px">Foreign paisa sector-wise</div><span class="tiny mut">is mahine</span></div><div class="list">${fsec.map(([s, v]) => `<div class="li" style="cursor:default"><span>${esc(s)}</span><b class="${cls(v)}">${sgn(v, 1)} cr</b></div>`).join('')}</div></div>` : ''}
+  <div class="card" style="padding:12px"><div class="b small" style="margin-bottom:8px">Sector × client (5 din, Rs crore)</div>${secs.length ? `<div class="heat"><div></div>${clients.map(c => `<div class="tiny mut" style="text-align:center">${c === 'Funds' ? 'M. Funds' : c === 'Individuals' ? 'Indiv.' : c}</div>`).join('')}${secs.map(s => `<div class="small b">${esc(s)}</div>${clients.map(c => cell(grid[s][c])).join('')}`).join('')}</div>` : '<div class="empty">Data ka intezar.</div>'}</div>
+  <div class="h" style="font-size:16px">Live ghair-mamooli volume</div>
+  ${unusual.map(x => `<a class="card" href="#/stock/${x.s}" style="padding:12px"><div class="sb"><div class="b">${x.s}</div><div class="tiny b ${x.pct >= 0 ? 'up' : 'dn'}">${x.pct >= 0 ? 'Bari khareed ka imkaan' : 'Bari selling'}</div></div><div class="small sub" style="margin-top:4px">Volume ${n2(x.x, 1)}x · ${px(x.s, x.p)} (${sgn(x.pct)}%) · ${esc(U(x.s)?.sector || '')}</div></a>`).join('') || '<div class="card empty">Abhi koi ghair-mamooli volume nahi.</div>'}
+  <div class="tiny mut" style="line-height:1.5">NCCPL data sector level par hota hai. Kis company mein institution aaya, yeh andaza sector flow + volume se lagaya jata hai.</div></div>`;
 }
 
 const SCR_PRESETS = { 'Long term': { score: 60, nopump: true, sort: 'score' }, 'Dividend': { dy: 6, sort: 'dy' }, 'Undervalued': { gap: 15, sort: 'gap' }, 'Penny': { pmax: 20, sort: 'score' }, 'Swing': { trend: 'up', near: 1, sort: 'near' }, 'Pump risk': { pump: 1, sort: 'pump' } };
@@ -665,7 +1017,9 @@ function vSettings() {
   <div class="card col"><div class="b small">Hisaab</div><div class="grid2"><label class="field">Fee per side %<input id="s_fee" type="number" step="0.01" value="${s.fee}"></label><label class="field">CGT %<input id="s_cgt" type="number" step="0.5" value="${s.cgt}"></label>
   <label class="field">Dividend tax %<input id="s_wht" type="number" step="0.5" value="${s.wht}"></label><label class="field">Recovery budget (Rs)<input id="s_bud" type="number" step="5000" value="${s.avg_budget}"></label>
   <label class="field">Ek share max %<input id="s_ms" type="number" value="${s.max_stock}"></label><label class="field">Ek sector max %<input id="s_mx" type="number" value="${s.max_sector}"></label></div>
-  <label class="switch"><span>Dividend par Zakat katti hai (CZ-50 jama nahi)</span><input type="checkbox" id="s_zak" ${s.zakat ? 'checked' : ''}></label></div>
+  <label class="field">Cash balance broker mein (Rs, Net worth ke liye)<input id="s_cash" type="number" step="100" value="${s.cash || 0}"></label></div>
+  <label class="switch"><span>Stocks list mein Bid/Ask aur Lock limits dikhao</span><input type="checkbox" id="s_det" ${s.details !== false ? 'checked' : ''}></label>
+  <div><label class="switch"><span>Dividend par Zakat katti hai (CZ-50 jama nahi)</span><input type="checkbox" id="s_zak" ${s.zakat ? 'checked' : ''}></label></div>
   <div class="card col"><div class="b small">AI (Google Gemini)</div><label class="field">API key (sirf is device par)<input id="s_key" type="password" value="${esc(s.gemini_key)}" placeholder="AIza…" autocomplete="off"></label><label class="field">Model (khali = auto)<input id="s_model" value="${esc(s.gemini_model)}" placeholder="gemini-3.5-flash-lite"></label></div>
   <button class="btn" data-act="saveSettings">Settings save karo</button>
   <div class="card col"><div class="b small">📤 Data export / backup</div><div class="grid2"><button class="btn ghost sm" data-act="exportCSV" data-w="holdings">Holdings CSV</button><button class="btn ghost sm" data-act="exportCSV" data-w="journal">Journal CSV</button><button class="btn ghost sm" data-act="exportCSV" data-w="signals">Signals CSV</button><button class="btn ghost sm" data-act="backup">Poora backup</button></div>
@@ -686,16 +1040,22 @@ function exportCSV(w) {
 }
 
 // ---------------------------------------------------------------- router
-const ROUTES = { home: vHome, opps: vOpps, signals: vSignals, holdings: vHoldings, plan: vPlan, recovery: vRecovery, journal: vJournal, flow: vFlow, screener: vScreener, dividends: vDividends, night: vNight, report: vReport, chat: vChat, settings: vSettings };
-const NAV = [['home', 'Home', 'home'], ['opps', 'Mauqe', 'fire'], ['signals', 'Signals', 'sig'], ['holdings', 'Holdings', 'hold'], ['screener', 'Screener', 'scr']];
+const ROUTES = { home: vHome, market: vMarket, opps: vOpps, signals: vOpps, holdings: vHoldings, portfolio: vHoldings, stocks: vStocks, plan: vPlan, recovery: vRecovery, journal: vJournal, flow: vFlow, fg: vFG, ann: vAnn, impact: vImpact, screener: vScreener, dividends: vDividends, night: vNight, report: vReport, chat: vChat, settings: vSettings };
+const NAV = [['home', 'Home', 'home'], ['market', 'Market', 'mkt'], ['opps', 'Mauqe', 'fire'], ['holdings', 'Portfolio', 'hold'], ['stocks', 'Stocks', 'list']];
+const MAIN = new Set(['home', 'market', 'opps', 'signals', 'holdings', 'portfolio', 'stocks']);
+
+
 function render() {
-  const [, r = 'home', arg] = location.hash.split('/');
+  const [path, qs] = location.hash.split('?'); const [, r = 'home', arg] = path.split('/');
+  if (r === 'stocks' && qs) { const p = new URLSearchParams(qs); if (p.has('w')) S.ui.st = { ...S.ui.st, idx: 'watch' }; if (p.get('s')) S.ui.st = { ...S.ui.st, sort: p.get('s') }; history.replaceState(history.state, '', '#/stocks'); }
+  if (r === 'signals' && !S.ui.oppTab) S.ui.oppTab = 'swing';
   const view = r === 'stock' ? vStock(decodeURIComponent(arg || '').toUpperCase()) : (ROUTES[r] || vHome)();
-  const active = r === 'stock' ? 'screener' : ['plan', 'recovery', 'journal'].includes(r) ? 'holdings' : ['flow', 'dividends', 'night', 'report', 'chat', 'settings'].includes(r) ? 'home' : r;
+  const active = r === 'stock' ? 'stocks' : ['plan', 'recovery', 'journal', 'portfolio'].includes(r) ? 'holdings' : ['flow', 'fg', 'screener'].includes(r) ? 'market' : r === 'signals' ? 'opps' : ['dividends', 'night', 'report', 'chat', 'settings', 'ann', 'impact'].includes(r) ? 'home' : r;
   const y = window.scrollY;
-  $('#app').innerHTML = view + `<nav class="bn" aria-label="Main">${NAV.map(([k, l, i]) => `<a href="#/${k}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${svg(i)}${l}</a>`).join('')}</nav>`;
+  $('#app').innerHTML = (MAIN.has(r) || r === 'stock' ? topBar() : '') + `<div class="pg">${view}</div>` + `<nav class="bn" aria-label="Main">${NAV.map(([k, l, i]) => `<a href="#/${k}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${svg(i)}${l}</a>`).join('')}</nav>`;
   window.scrollTo(0, y); bindForms(); flashPrices();
 }
+
 function flashPrices() {
   document.querySelectorAll('[data-px]').forEach(el => {
     const s = el.dataset.px, v = parseFloat(el.textContent.replace(/,/g, '')); if (isNaN(v)) return;
@@ -705,6 +1065,8 @@ function flashPrices() {
   setTimeout(() => document.querySelectorAll('.flash-up,.flash-dn').forEach(el => el.classList.remove('flash-up', 'flash-dn')), 1500);
 }
 function bindForms() {
+  const sq = $('#sq'); if (sq) sq.oninput = e => { S.ui.st.q = e.target.value; S.ui.st.n = 60; const pos = e.target.selectionStart; render(); const n = $('#sq'); n.focus(); n.setSelectionRange(pos, pos); };
+  document.querySelectorAll('select[data-st]').forEach(el => el.onchange = () => { S.ui.st[el.dataset.st] = el.value; S.ui.st.n = 60; render(); window.scrollTo(0, 0); });
   const q = $('#q'); if (q) q.oninput = e => { S.ui.scr.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
   const cf = $('#cf'); if (cf) cf.onsubmit = async e => {
     e.preventDefault(); const v = $('#ask').value.trim(); if (!v) return; S.ui.chat.push({ r: 'me', t: v }); render();
@@ -719,9 +1081,21 @@ function bindForms() {
   const rs = $('#restore'); if (rs) rs.onchange = async () => { try { const j = JSON.parse(await rs.files[0].text()); ['holdings', 'journal', 'watch', 'filters'].forEach(k => { if (Array.isArray(j[k])) S[k] = j[k]; }); if (j.settings) S.set = Object.assign({}, DEF_SET, j.settings, { gemini_key: S.set.gemini_key }); saveAll(); toast('Backup', 'Data wapas aa gaya.'); render(); } catch (e) { toast('Backup', 'File sahi nahi: ' + e.message); } };
 }
 document.addEventListener('click', async e => {
+  const go = e.target.closest('[data-go]');
+  if (go && !e.target.closest('[data-act]')) { location.hash = go.dataset.go; return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act;
   if (['scrReset'].includes(a)) e.preventDefault();
+  if (a === 'shToggle') { S.set.shariah_only = !S.set.shariah_only; saveAll(); render(); toast('Shariah', S.set.shariah_only ? 'Sirf Shariah compliant shares dikhenge.' : 'Saare shares dikhenge.', 2500); return; }
+  if (a === 'focusSearch') { setTimeout(() => $('#sq')?.focus(), 80); return; }
+  if (a === 'impF') { S.ui.impF = el.dataset.v; render(); return; }
+  if (a === 'mvTab') { S.ui.mvTab = el.dataset.v; render(); return; }
+  if (a === 'annF') { S.ui.annF = el.dataset.v; render(); return; }
+  if (a === 'oppTab') { S.ui.oppTab = el.dataset.v; render(); return; }
+  if (a === 'flP') { S.ui.flP = el.dataset.v; render(); return; }
+  if (a === 'fgR') { S.ui.fgR = el.dataset.v; render(); return; }
+  if (a === 'stMore') { S.ui.st.n = (S.ui.st.n || 60) + 60; render(); return; }
+  if (a === 'sellH') { sellForm(+el.dataset.i); return; }
   if (a === 'sigtab') { S.ui.sigTab = el.dataset.v; render(); }
   else if (a === 'divtab') { S.ui.divTab = el.dataset.v; render(); }
   else if (a === 'preset') { S.ui.scr = Object.assign({ q: S.ui.scr.q, nopump: true }, SCR_PRESETS[el.dataset.v]); render(); }
@@ -752,7 +1126,7 @@ document.addEventListener('click', async e => {
     box.querySelector('.txt').textContent = t || 'AI ke liye Settings mein Gemini key daalein.'; }
   else if (a === 'saveSettings') {
     Object.assign(S.set, { alert_level: $('#s_alert').value, quiet_start: $('#s_qs').value, quiet_end: $('#s_qe').value, intraday_push: $('#s_intra').checked, shariah_only: $('#s_sh').checked,
-      fee: +$('#s_fee').value, cgt: +$('#s_cgt').value, wht: +$('#s_wht').value, avg_budget: +$('#s_bud').value, zakat: $('#s_zak').checked, max_stock: +$('#s_ms').value, max_sector: +$('#s_mx').value, gemini_key: $('#s_key').value.trim(), gemini_model: $('#s_model').value.trim() });
+      fee: +$('#s_fee').value, cgt: +$('#s_cgt').value, wht: +$('#s_wht').value, avg_budget: +$('#s_bud').value, zakat: $('#s_zak').checked, cash: +$('#s_cash').value || 0, details: $('#s_det').checked, max_stock: +$('#s_ms').value, max_sector: +$('#s_mx').value, gemini_key: $('#s_key').value.trim(), gemini_model: $('#s_model').value.trim() });
     saveAll(); toast('Settings', 'Save ho gayin.'); }
   else if (a === 'exportCSV') exportCSV(el.dataset.w);
   else if (a === 'backup') { const { gemini_key, ...set } = S.set; download(`phoenix-backup-${today()}.json`, JSON.stringify({ holdings: S.holdings, journal: S.journal, watch: S.watch, filters: S.filters, settings: set, at: new Date().toISOString() }, null, 1), 'application/json'); }
@@ -761,6 +1135,8 @@ document.addEventListener('click', async e => {
   else if (a === 'signup') { const f = $('#lf'); try { await fbInit(); await FB.A.createUserWithEmailAndPassword(FB.auth, f.e.value, f.p.value); toast('Account', 'Ban gaya aur login ho gaya. Aap ka data cloud mein save ho raha hai.'); } catch (er) { toast('Account nahi bana', er.code === 'auth/email-already-in-use' ? 'Is email ka account pehle se hai: "Login" dabayen.' : er.message); } }
   else if (a === 'clearChat') { S.ui.chat = []; LS.set('phx_chat', []); render(); }
 });
+
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.go) location.hash = e.target.dataset.go; });
 
 // ------------------------------------------------------------ live loop
 function newAlerts() {

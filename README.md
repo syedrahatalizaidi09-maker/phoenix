@@ -111,3 +111,12 @@ Download link: https://syedrahatalizaidi09-maker.github.io/phoenix/apk/Phoenix.a
    ```
 2. **Authentication › Sign-in method** mein **Email/Password** enabled ho, aur **Settings › Authorized domains** mein `syedrahatalizaidi09-maker.github.io` ho.
 3. GitHub secrets: `FIREBASE_API_KEY` (config wala apiKey), `FIREBASE_PROJECT_ID` = `metal-guardian`, `PHOENIX_EMAIL`, `PHOENIX_PASSWORD` (wahi jo app mein banaya). Phir `PHOENIX_HOLDINGS` secret ki zaroorat nahi.
+
+
+## 🆕 Phoenix v3 (22 Dec 2026)
+- Naya interface (Investify jaisa look + Vtrade jaisa data): **Home · Market · Mauqe · Portfolio · Stocks**
+- **Stocks (market watch):** har share ki price, change, High/Low, Volume, LDCP, **Upper/Lower lock**, Bid/Ask; index/sector/sort filters (Upper Lock, Lower Lock, Gainers…)
+- **Market:** KSE-100 ka din ka chart, KSE30/All Share/KMI30 (High/Low), Top movers + lock lists, breadth, FIPI/LIPI, **Fear & Greed**
+- **Portfolio:** Day's P&L, Total P&L, summary (Holding/History/Cash), har share ka card + SELL + "Kya karun?"
+- **Impact Desk:** news, maeeshat ka data, events, results, mergers → kis sector/share par ⬆/⬇ aur kyun (AI summary + aap ki holdings par asar)
+- **Announcements timeline**, **FIPI/LIPI** (Day/Week/Month, client-wise, 15 din), **Phoenix Fear & Greed** (7 wajahein, 1 saal ka chart)

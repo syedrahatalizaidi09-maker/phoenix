@@ -148,6 +148,7 @@ def main():
         return
     stop = end_time(start)
     today = start.strftime("%Y-%m-%d")
+    psx.KNOWN = set(X.load("symbols.json", {}).keys())
     tables = index_tables()
     weights, prev = index_weights(tables), prev_closes(today, tables)
     log.info("weights %s | prev %s", {k: len(v) for k, v in weights.items()}, prev)
@@ -217,13 +218,14 @@ def main():
                     got = ticks_hilo(s)
                     if got:
                         hi[s], lo[s], op[s] = got[0], got[1], got[2]
+            flags = {s: f for s, f in b.get("flag", pd.Series(dtype=str)).items() if f}
             pct_s = b.pct.dropna()
             payload = {"t": now.isoformat(timespec="seconds"), "status": "open" if si.get("open") else "break",
                        "indices": idx,
                        "breadth": {"up": int((pct_s > 0).sum()), "down": int((pct_s < 0).sum()), "flat": int((pct_s == 0).sum())},
                        "fields": ["p", "pct", "vol", "ldcp", "bid", "bidv", "ask", "askv"],
                        "prices": prices, "hi": {s: round(v, 2) for s, v in hi.items()},
-                       "lo": {s: round(v, 2) for s, v in lo.items()}, "open": op, "series": series}
+                       "lo": {s: round(v, 2) for s, v in lo.items()}, "open": op, "series": series, "flags": flags}
             try:
                 push_live(payload)
             except Exception as e:  # noqa: BLE001

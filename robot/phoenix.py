@@ -23,6 +23,7 @@ import analysis as A  # noqa: E402
 import extras as X  # noqa: E402
 import company as C  # noqa: E402
 import sentiment as SN  # noqa: E402
+import impact as IM  # noqa: E402
 import psx  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -90,6 +91,8 @@ def pick_jobs(now: datetime, meta: dict) -> list[str]:
         jobs.append("maintenance")
     if not (X.DATA / "company").exists() and "live" not in jobs:
         jobs.append("company")
+    if not (X.DATA / "impact.json").exists() and "live" not in jobs:
+        jobs.append("impact")
     if not (X.DATA / "sentiment.json").exists() and "live" not in jobs:
         jobs.append("sentiment")
     if not (X.DATA / "flows.json").exists() or "periods" not in X.load("flows.json", {}):
@@ -639,6 +642,7 @@ def job_company(ctx, symbols: list[str]):
     build_dividends(X.load("universe_base.json", {}))
     try:
         build_announcements()
+        build_impact(ctx, ai=False)
     except Exception as e:  # noqa: BLE001
         log.warning("announcements failed: %s", e)
 
@@ -907,6 +911,24 @@ def job_news(ctx, force=False):
     seen = {n["title"] for n in old}
     new = [n for n in fresh if n["title"] not in seen]
     X.save("news.json", (new + old)[:80])
+    imp = build_impact(ctx, ai=bool(new))
+    if imp:
+        hold = {h["symbol"].upper() for h in ctx["priv"]["holdings"] if h.get("symbol")}
+        uni = X.load("universe.json", {})
+        hsec = {}
+        for h_ in hold:
+            hsec.setdefault((uni.get(h_) or {}).get("sector"), []).append(h_)
+        fresh_t = {n["title"] for n in new}
+        for it in imp["items"]:
+            if it["title"] not in fresh_t:
+                continue
+            for sc in it["sectors"]:
+                mine_ = [x for x in hsec.get(sc["sector"], []) if x not in it.get("_alerted", [])]
+                if sc["st"] >= 2 and sc["dir"] and mine_:
+                    arrow = "⬆" if sc["dir"] > 0 else "⬇"
+                    ctx["al"].send(f"imp:{hash(it['title'] + sc['sector']) % 10**8}", f"📰 {arrow} Asar · {', '.join(mine_[:3])}",
+                                   f"{it['label']}: {it['title'][:120]} → {sc['sector']} {arrow} ({sc['why']}).",
+                                   "warn" if sc["dir"] < 0 else "info", public=False, private=True, important=True)
     if not new:
         return
     hold = {h["symbol"].upper() for h in ctx["priv"]["holdings"] if h.get("symbol")}
@@ -927,6 +949,30 @@ def job_news(ctx, force=False):
                                                "count": len(new)})
         rep["night"] = rep["night"][:12]
         X.save("reports.json", rep)
+
+
+def build_impact(ctx, ai: bool = True):
+    """Impact Desk: news + data + events + results/mergers -> sectors and shares (data/impact.json)."""
+    try:
+        uni = X.load("universe.json", {})
+        ann = X.load("announcements.json", {}).get("items", [])
+        comps = {a["sym"]: X.load(f"company/{a['sym']}.json", {}) for a in ann[:60]}
+        imp = IM.build(X.load("news.json", []), ann, uni, comps, ctx["now"])
+        old = X.load("impact.json", {})
+        txt = None
+        if ai:
+            top = [{k: it[k] for k in ("title", "label", "kind", "market", "sectors", "shares")} for it in imp["items"][:18]]
+            txt = X.ai_write("Yeh PSX ki taaza khabrein, maeeshat ka data, events, results aur mergers hain, har ek ke saath andazan sector/share asar. "
+                             "Metal Guardian ki tarah 'Impact summary' likho: pehle 3-5 sab se ahem cheezein (har ek: kya hua, kis sector par ⬆/⬇, kaunse shares, kyun). "
+                             "Phir 'Sectors par kul asar' (faida / nuksan) aur 'Aage kya dekhna hai'. Guarantee nahi, imkaan ki zubaan.",
+                             {"items": top, "sector_pulse": imp["sectors"][:10]}, 230)
+        imp["summary"] = {"t": ctx["now"].isoformat(timespec="minutes"), "text": txt, "ai": True} if txt else \
+            (old.get("summary") if old.get("summary", {}).get("ai") and not ai else {"t": ctx["now"].isoformat(timespec="minutes"), "text": IM.fallback_text(imp), "ai": False})
+        X.save("impact.json", imp)
+        return imp
+    except Exception as e:  # noqa: BLE001
+        log.warning("impact failed: %s", e)
+        return None
 
 
 def next_trading_day(now: datetime) -> str:
@@ -1073,6 +1119,7 @@ def main(argv):
     log.info("Phoenix %s jobs=%s holdings=%d (%s)", now.isoformat(timespec="minutes"), jobs,
              len(priv.get("holdings", [])), priv.get("source", "none"))
     base = X.load("universe_base.json", {})
+    psx.KNOWN = set(X.load("symbols.json", {}).keys())
     hsyms = [str(h["symbol"]).upper() for h in priv.get("holdings", []) if h.get("symbol")]
     missing = [s for s in hsyms if s not in base]
     if base and (missing or not os.path.exists(X.DATA / "symbols.json")):
@@ -1112,6 +1159,8 @@ def main(argv):
                 job_weekly(ctx); done["weekly"] = today
             elif j == "maintenance":
                 job_maintenance(ctx); done["maintenance"] = today
+            elif j == "impact":
+                build_impact(ctx, ai=True)
             elif j == "sentiment":
                 build_sentiment(ctx["base"])
             elif j == "flowsfull":
