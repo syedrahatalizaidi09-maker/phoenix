@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import analysis as A  # noqa: E402
 import extras as X  # noqa: E402
 import company as C  # noqa: E402
+import sentiment as SN  # noqa: E402
 import psx  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -89,6 +90,11 @@ def pick_jobs(now: datetime, meta: dict) -> list[str]:
         jobs.append("maintenance")
     if not (X.DATA / "company").exists() and "live" not in jobs:
         jobs.append("company")
+    if not (X.DATA / "sentiment.json").exists() and "live" not in jobs:
+        jobs.append("sentiment")
+    if not (X.DATA / "flows.json").exists() or "periods" not in X.load("flows.json", {}):
+        if "live" not in jobs and t >= dtime(16, 0) or now.weekday() >= 5:
+            jobs.append("flowsfull")
     if "live" not in jobs:
         jobs.append("night")
     if not os.path.exists(X.DATA / "market.json") and "live" not in jobs and "close" not in jobs:
@@ -599,6 +605,10 @@ def job_close(ctx, bootstrap=False):
         build_opps(uni, sigs, flows, smart)
     except Exception as e:  # noqa: BLE001
         log.warning("opps/dividends failed: %s", e)
+    try:
+        build_sentiment(base)
+    except Exception as e:  # noqa: BLE001
+        log.warning("sentiment failed: %s", e)
     if bootstrap:
         return
     st = ctx["priv"]["settings"]
@@ -627,6 +637,55 @@ def job_company(ctx, symbols: list[str]):
         time.sleep(0.3)
     log.info("company pages: %d/%d", n, len(symbols))
     build_dividends(X.load("universe_base.json", {}))
+    try:
+        build_announcements()
+    except Exception as e:  # noqa: BLE001
+        log.warning("announcements failed: %s", e)
+
+
+def build_sentiment(base: dict):
+    """Phoenix Fear & Greed (data/sentiment.json)."""
+    kse = load_hist("KSE100")
+    hists = {s: load_hist(s) for s in base}
+    fl = X.load("flows.json", {})
+    f5 = None
+    if fl.get("grid"):
+        f5 = sum(float(v.get("Foreign", 0) or 0) for v in fl["grid"].values())
+    out = SN.compute(kse, hists, f5)
+    if out:
+        out["t"] = X.now().isoformat(timespec="minutes")
+        out["flows_date"] = fl.get("date")
+        X.save("sentiment.json", out)
+        log.info("fear&greed %s (%s)", out["score"], out["zone"])
+    return out
+
+
+ANN_TAGS = [("dividend", "Dividend"), ("bonus", "Bonus"), ("right", "Right Shares"), ("board meeting", "Board Meeting"),
+            ("financial result", "Results"), ("results", "Results"), ("material", "Material Info"),
+            ("acquisition", "Acquisition"), ("merger", "Merger"), ("director", "Insider/Director"),
+            ("agm", "AGM"), ("eogm", "EOGM"), ("credit rating", "Rating"), ("book closure", "Book Closure")]
+
+
+def build_announcements():
+    """Market-wide announcement timeline from the company pages the robot keeps (data/announcements.json)."""
+    rows = []
+    folder = X.DATA / "company"
+    if not folder.exists():
+        return
+    for f in folder.glob("*.json"):
+        d = X.load(f"company/{f.name}", {})
+        sym = f.stem
+        for a in (d.get("announcements") or [])[:12]:
+            dt = _d(a.get("date"))
+            if not dt:
+                continue
+            title = str(a.get("title", ""))
+            low = title.lower()
+            tag = next((t for k, t in ANN_TAGS if k in low), {"results": "Results", "board": "Board Meeting"}.get(a.get("kind"), "Notice"))
+            rows.append({"sym": sym, "date": dt.strftime("%Y-%m-%d"), "title": title[:220], "tag": tag,
+                         "kind": a.get("kind", "other"), "link": a.get("link") or a.get("pdf")})
+    rows.sort(key=lambda r: r["date"], reverse=True)
+    X.save("announcements.json", {"t": X.now().isoformat(timespec="minutes"), "items": rows[:150]})
 
 
 def _d(s):
@@ -822,6 +881,10 @@ def job_flows(ctx):
         log.info("flows still for %s", sm.get("date"))
         return False
     X.save("flows.json", sm)
+    try:
+        build_sentiment(ctx["base"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("sentiment failed: %s", e)
     tc = sm.get("today_by_client", {})
     s5 = sm.get("smart_5d_by_sector", {})
     buy = [k for k, v in sorted(s5.items(), key=lambda kv: -kv[1]) if v > 0 and k != "Others"][:3]
@@ -1049,6 +1112,13 @@ def main(argv):
                 job_weekly(ctx); done["weekly"] = today
             elif j == "maintenance":
                 job_maintenance(ctx); done["maintenance"] = today
+            elif j == "sentiment":
+                build_sentiment(ctx["base"])
+            elif j == "flowsfull":
+                df_ = X.fetch_flows()
+                if not df_.empty:
+                    X.save("flows.json", X.summarize_flows(df_))
+                    build_sentiment(ctx["base"])
             elif j == "company":
                 job_company(ctx, list(dict.fromkeys([h["symbol"].upper() for h in priv.get("holdings", []) if h.get("symbol")]
                                                     + sorted(ctx["base"]))))

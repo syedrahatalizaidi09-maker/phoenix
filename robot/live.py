@@ -65,40 +65,62 @@ def commit_main(msg: str) -> None:
         time.sleep(5)
 
 
-def index_weights() -> dict:
-    w = {}
-    scr = psx.screener()
+def _num(x):
+    try:
+        v = round(float(x), 2)
+        return v if v == v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def index_tables() -> dict:
+    """Constituent tables (symbol -> weight %, change %, points) for every live index."""
+    out = {}
     for name in INDICES:
-        if name == "ALLSHR":
-            if not scr.empty and "market_cap" in scr:
-                w[name] = scr["market_cap"].dropna().to_dict()
-            continue
         t = psx.index_table(name)
-        if t is not None and not t.empty and "idx_weight" in t.columns:
-            t["symbol"] = t["symbol"].astype(str).str.upper()
-            w[name] = pd.to_numeric(t.set_index("symbol")["idx_weight"], errors="coerce").dropna().to_dict()
-        if not w.get(name) and not scr.empty and "market_cap" in scr:
-            mem = [str(m).upper() for m in (psx.index_members(name) or [])]
-            mc = scr["market_cap"].dropna()
-            w[name] = {s: float(mc[s]) for s in mem if s in mc.index}
-        log.info("weights %s: %d", name, len(w.get(name) or {}))
-    return w
+        if t is None or t.empty or "idx_weight" not in t.columns:
+            log.info("no index table for %s", name)
+            continue
+        t = t.copy()
+        t["symbol"] = t["symbol"].astype(str).str.upper().str.split().str[0]
+        for c in ("idx_weight", "idx_point", "change_pct"):
+            if c in t.columns:
+                t[c] = pd.to_numeric(t[c].astype(str).str.replace("%", "").str.replace(",", ""), errors="coerce")
+        out[name] = t.set_index("symbol")
+    return out
 
 
-def prev_closes(today: str) -> dict:
+def index_weights(tables: dict) -> dict:
+    return {n: t["idx_weight"].dropna().to_dict() for n, t in tables.items()}
+
+
+def estimate_prev(t: pd.DataFrame) -> float | None:
+    """Back out yesterday's index close from points = weight * prev * change%."""
+    if t is None or "idx_point" not in t or "change_pct" not in t:
+        return None
+    d = t.dropna(subset=["idx_point", "change_pct", "idx_weight"])
+    d = d[(d.change_pct.abs() > 0.3) & (d.idx_weight > 0.3)]
+    den = (d.idx_weight / 100 * d.change_pct.abs() / 100).sum()
+    return float(d.idx_point.abs().sum() / den) if den > 0 else None
+
+
+def prev_closes(today: str, tables: dict) -> dict:
     out = {}
     for name in INDICES:
         k = P.load_hist(name)
         if k is None or len(k) < 2:
             try:
                 k = psx.history(name)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 k = None
-            if k is None or len(k) < 2:
-                log.info("no prev close for %s", name)
-                continue
-        last = k["date"].iloc[-1].strftime("%Y-%m-%d")
-        out[name] = float(k["close"].iloc[-2] if last == today else k["close"].iloc[-1])
+        if k is not None and len(k) >= 2:
+            last = pd.Timestamp(k["date"].iloc[-1]).strftime("%Y-%m-%d")
+            out[name] = float(k["close"].iloc[-2] if last == today else k["close"].iloc[-1])
+            continue
+        est = estimate_prev(tables.get(name))
+        if est:
+            out[name] = round(est, 2)
+            log.info("prev close for %s estimated: %.2f", name, est)
     return out
 
 
@@ -110,6 +132,14 @@ def end_time(start: datetime) -> datetime:
     return min(last, start + timedelta(hours=5, minutes=45))
 
 
+def ticks_hilo(sym: str):
+    ts = psx.timeseries_int(sym)
+    if not ts:
+        return None
+    px = [r[1] for r in ts if r[1] > 0]
+    return (max(px), min(px), px[0], ts) if px else None
+
+
 def main():
     start = X.now()
     si = P.session_info(start)
@@ -118,9 +148,30 @@ def main():
         return
     stop = end_time(start)
     today = start.strftime("%Y-%m-%d")
-    weights, prev = index_weights(), prev_closes(today)
-    hi, lo, tick = {}, {}, 0
-    log.info("live engine %s -> %s", start.strftime("%H:%M"), stop.strftime("%H:%M"))
+    tables = index_tables()
+    weights, prev = index_weights(tables), prev_closes(today, tables)
+    log.info("weights %s | prev %s", {k: len(v) for k, v in weights.items()}, prev)
+    saved = X.load("intraday.json", {})
+    same = str(saved.get("t", ""))[:10] == today
+    hi, lo = (saved.get("hi", {}), saved.get("lo", {})) if same else ({}, {})
+    op = saved.get("open", {}) if same else {}
+    ihl = saved.get("ihl", {}) if same else {}
+    series = saved.get("series", {}) if same else {}
+    # backfill the KSE-100 day chart from PSX ticks when available
+    for name in ("KSE100",):
+        tk = psx.timeseries_int(name)
+        if tk:
+            pts = {}
+            for t, v, _ in tk:
+                hm = datetime.fromtimestamp(t, start.tzinfo).strftime("%H:%M")
+                pts[hm] = round(v, 2)
+            series[name] = [[k, v] for k, v in sorted(pts.items())]
+            vals = [v for _, v in series[name]]
+            ihl[name] = [max(vals), min(vals)]
+    priv = X.load_private()
+    mine = sorted({str(h.get("symbol", "")).upper() for h in priv.get("holdings", []) if h.get("symbol")})
+    tick = 0
+    log.info("live engine %s -> %s (%d holdings)", start.strftime("%H:%M"), stop.strftime("%H:%M"), len(mine))
     while X.now() < stop:
         now = X.now()
         si = P.session_info(now)
@@ -137,28 +188,53 @@ def main():
                 if ws <= 0 or name not in prev:
                     continue
                 pct = sum(float(b.at[s, "pct"]) * w.get(s, 0) for s in b.index if s in w and pd.notna(b.at[s, "pct"])) / ws
-                idx[name] = {"v": round(prev[name] * (1 + pct / 100), 2), "pct": round(pct, 2), "prev": round(prev[name], 2)}
+                v = round(prev[name] * (1 + pct / 100), 2)
+                h_, l_ = ihl.get(name, [v, v])
+                ihl[name] = [max(h_, v), min(l_, v)]
+                idx[name] = {"v": v, "pct": round(pct, 2), "prev": round(prev[name], 2), "ch": round(v - prev[name], 2),
+                             "hi": ihl[name][0], "lo": ihl[name][1]}
+            if "KSE100" in idx:
+                hm = now.strftime("%H:%M")
+                s_ = series.setdefault("KSE100", [])
+                d_ = {k_: v_ for k_, v_ in s_}
+                d_[hm] = idx["KSE100"]["v"]
+                series["KSE100"] = [[k_, d_[k_]] for k_ in sorted(d_)]
             prices = {}
             for s, r in b.iterrows():
                 if pd.isna(r.current):
                     continue
-                p = float(r.current)
-                hi[s] = max(hi.get(s, p), p)
-                lo[s] = min(lo.get(s, p), p)
-                prices[s] = [round(p, 2), round(float(r.pct), 2) if pd.notna(r.pct) else 0, int(r.volume or 0)]
+                p = round(float(r.current), 2)
+                vol = int(r.volume or 0) if pd.notna(r.volume) else 0
+                if vol > 0:
+                    hi[s] = max(hi.get(s, p), p)
+                    lo[s] = min(lo.get(s, p), p)
+                    op.setdefault(s, p)
+                prices[s] = [p, round(float(r.pct), 2) if pd.notna(r.pct) else 0, vol, _num(r.ldcp),
+                             _num(r.get("bid")), int(_num(r.get("bid_vol")) or 0), _num(r.get("ask")), int(_num(r.get("ask_vol")) or 0)]
+            # exact day high/low for my shares (PSX ticks) every 5 minutes
+            if tick % FULL_EVERY == 0:
+                for s in mine[:25]:
+                    got = ticks_hilo(s)
+                    if got:
+                        hi[s], lo[s], op[s] = got[0], got[1], got[2]
+            pct_s = b.pct.dropna()
             payload = {"t": now.isoformat(timespec="seconds"), "status": "open" if si.get("open") else "break",
-                       "indices": idx, "breadth": {"up": int((b.pct > 0).sum()), "down": int((b.pct < 0).sum())},
+                       "indices": idx,
+                       "breadth": {"up": int((pct_s > 0).sum()), "down": int((pct_s < 0).sum()), "flat": int((pct_s == 0).sum())},
+                       "fields": ["p", "pct", "vol", "ldcp", "bid", "bidv", "ask", "askv"],
                        "prices": prices, "hi": {s: round(v, 2) for s, v in hi.items()},
-                       "lo": {s: round(v, 2) for s, v in lo.items()}}
+                       "lo": {s: round(v, 2) for s, v in lo.items()}, "open": op, "series": series}
             try:
                 push_live(payload)
             except Exception as e:  # noqa: BLE001
                 log.warning("live push failed: %s", e)
-            X.save("intraday.json", {"t": payload["t"], "hi": payload["hi"], "lo": payload["lo"], "indices": idx})
+            X.save("intraday.json", {"t": payload["t"], "hi": payload["hi"], "lo": payload["lo"], "open": op,
+                                     "indices": idx, "ihl": ihl, "series": series})
         if tick % FULL_EVERY == 0:
             try:
                 meta = X.load("meta.json", {})
                 meta["live_hb"] = now.isoformat(timespec="minutes")
+                meta["ticks_ok"] = psx.TS_OK["ok"]
                 X.save("meta.json", meta)
                 P.main(["phoenix.py", "live"])
                 commit_main(f"Phoenix live {now.strftime('%H:%M')}")

@@ -219,14 +219,14 @@ def _client_group(ct: str) -> str:
     return "Others"
 
 
-def fetch_flows(pages: int = 3) -> pd.DataFrame:
-    """Sector-wise FIPI + LIPI rows (latest pages of the current and previous month)."""
+def fetch_flows(pages: int = 60) -> pd.DataFrame:
+    """Sector-wise FIPI + LIPI rows: the whole current month plus the end of the previous one."""
     frames = []
     months = [now().strftime("%Y-%m"), (now().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")]
     for kind, tmpl in FLOW_URLS.items():
         got = 0
-        for ym in months:
-            for page in range(1, pages + 1):
+        for mi, ym in enumerate(months):
+            for page in range(1, (pages if mi == 0 else 12) + 1):
                 url = tmpl.format(ym=ym) + (f"?page={page}" if page > 1 else "")
                 try:
                     r = requests.get(url, headers=UA, timeout=25)
@@ -246,7 +246,7 @@ def fetch_flows(pages: int = 3) -> pd.DataFrame:
                 except Exception as e:  # noqa: BLE001
                     log.warning("flows %s failed: %s", url, e)
                     break
-            if got > 150:
+            if mi == 0 and got > 3000:
                 break
     if not frames:
         return pd.DataFrame()
@@ -254,11 +254,12 @@ def fetch_flows(pages: int = 3) -> pd.DataFrame:
     df["date"] = pd.to_datetime(df["Date"], errors="coerce")
     df["sector"] = df["Sector"].map(short_sector)
     df["client"] = df["Client Type"].map(_client_group)
+    df["ctype"] = df["Client Type"].astype(str).str.strip().str.title()
     df["net"] = pd.to_numeric(df["Net Value"], errors="coerce").fillna(0)
     df["usd"] = pd.to_numeric(df.get("USD"), errors="coerce").fillna(0)
     df = df.dropna(subset=["date"])
     df = df[~df["Sector"].astype(str).str.contains("Debt", case=False, na=False)]
-    return df[["date", "kind", "client", "sector", "net", "usd"]]
+    return df[["date", "kind", "client", "ctype", "sector", "net", "usd"]]
 
 
 def summarize_flows(df: pd.DataFrame) -> dict:
@@ -273,15 +274,67 @@ def summarize_flows(df: pd.DataFrame) -> dict:
     today = df[df["date"] == last].groupby("client")["net"].sum().div(cr).round(2).to_dict()
     smart = sub5[sub5["client"].isin(["Foreign", "Funds", "Insurance", "Banks"])].groupby("sector")["net"].sum().div(cr)
     by_sector = smart.round(2).sort_values().to_dict()
-    return {"date": pd.Timestamp(last).strftime("%Y-%m-%d"), "days": [pd.Timestamp(d).strftime("%Y-%m-%d") for d in d5],
-            "grid": {s: grid.loc[s].to_dict() for s in grid.index}, "today_by_client": today,
-            "smart_5d_by_sector": by_sector, "unit": "Rs crore"}
+    out = {"date": pd.Timestamp(last).strftime("%Y-%m-%d"), "days": [pd.Timestamp(d).strftime("%Y-%m-%d") for d in d5],
+           "grid": {s: grid.loc[s].to_dict() for s in grid.index}, "today_by_client": today,
+           "smart_5d_by_sector": by_sector, "unit": "Rs crore"}
+    try:
+        out.update(flow_periods(df))
+    except Exception as e:  # noqa: BLE001
+        log.warning("flow periods failed: %s", e)
+    return out
+
+
+def flow_periods(df: pd.DataFrame) -> dict:
+    """Day / week / month / 15-day views by client type (Investify-style 'who bought, who sold')."""
+    last = pd.Timestamp(df["date"].max())
+    usd_scale = 1e6 if df["usd"].abs().max() > 1000 else 1.0  # USD column in dollars -> $M
+    periods = {"day": df[df["date"] == last],
+               "week": df[df["date"] >= last - pd.Timedelta(days=last.weekday())],
+               "month": df[(df["date"].dt.year == last.year) & (df["date"].dt.month == last.month)]}
+    res = {}
+    for k, sub in periods.items():
+        g = sub.groupby(["kind", "ctype"]).agg(net=("net", "sum"), usd=("usd", "sum")).reset_index()
+        rows = [{"side": "foreign" if r.kind == "fipi" else "local", "type": r.ctype,
+                 "cr": round(r.net / 1e7, 2), "usd_m": round(r.usd / usd_scale, 3)} for r in g.itertuples()]
+        fi = sub[sub["kind"] == "fipi"]
+        res[k] = {"from": pd.Timestamp(sub["date"].min()).strftime("%Y-%m-%d") if len(sub) else None,
+                  "foreign_cr": round(fi["net"].sum() / 1e7, 2), "foreign_usd_m": round(fi["usd"].sum() / usd_scale, 3),
+                  "rows": sorted(rows, key=lambda r: (r["side"] != "foreign", -abs(r["cr"])))}
+    daily = df[df["kind"] == "fipi"].groupby("date").agg(net=("net", "sum"), usd=("usd", "sum")).tail(15)
+    series = [[pd.Timestamp(d).strftime("%Y-%m-%d"), round(r.net / 1e7, 2), round(r.usd / usd_scale, 3)] for d, r in daily.iterrows()]
+    streak = 0
+    for _, cr, _u in reversed(series):
+        if streak == 0:
+            streak = 1 if cr > 0 else -1 if cr < 0 else 0
+        elif (cr > 0) == (streak > 0) and cr != 0:
+            streak += 1 if streak > 0 else -1
+        else:
+            break
+    m = periods["month"]
+    fsec = m[m["kind"] == "fipi"].groupby("sector")["net"].sum().div(1e7).round(2).sort_values()
+    return {"periods": res, "foreign_daily": series, "foreign_streak": streak,
+            "foreign_by_sector_month": {k: v for k, v in fsec.items() if v}}
 
 
 # -------------------------------------------------------------- holdings
+def _secret_holdings() -> tuple[list, dict, str]:
+    raw = os.environ.get("PHOENIX_HOLDINGS", "").strip()
+    if not raw:
+        return [], {}, "PHOENIX_HOLDINGS secret nahi mila"
+    try:
+        j = json.loads(raw)
+        h = j.get("holdings", []) if isinstance(j, dict) else (j if isinstance(j, list) else [])
+        st = j.get("settings", {}) if isinstance(j, dict) else {}
+        return h, st, ""
+    except Exception as e:  # noqa: BLE001
+        log.warning("PHOENIX_HOLDINGS secret is not valid JSON: %s", e)
+        return [], {}, f"PHOENIX_HOLDINGS ka text sahi JSON nahi (length {len(raw)}, shuru: {raw[:12]!r})"
+
+
 def load_private() -> dict:
-    """Holdings + settings: from Firebase (same login as the app) or the PHOENIX_HOLDINGS secret."""
-    out = {"holdings": [], "settings": {}}
+    """Holdings + settings: from Firebase (same login as the app); falls back to the PHOENIX_HOLDINGS secret
+    when Firebase is not set up, fails, or holds no holdings yet."""
+    out = {"holdings": [], "settings": {}, "note": ""}
     key, pid = os.environ.get("FIREBASE_API_KEY", ""), os.environ.get("FIREBASE_PROJECT_ID", "")
     email_, pw = os.environ.get("PHOENIX_EMAIL", ""), os.environ.get("PHOENIX_PASSWORD", "")
     if key and pid and email_ and pw:
@@ -293,25 +346,23 @@ def load_private() -> dict:
             d = requests.get(f"https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents/phoenix/{uid}",
                              headers={"Authorization": f"Bearer {tok}"}, timeout=20)
             if d.ok:
-                raw = d.json().get("fields", {}).get("data", {}).get("stringValue", "{}")
-                j = json.loads(raw)
-                out["holdings"] = j.get("holdings", [])
-                out["settings"] = j.get("settings", {})
-                out["source"] = "firebase"
-                return out
+                j = json.loads(d.json().get("fields", {}).get("data", {}).get("stringValue", "{}") or "{}")
+                out.update(holdings=j.get("holdings", []), settings=j.get("settings", {}), source="firebase")
+                if out["holdings"]:
+                    return out
+                out["note"] = "cloud mein holdings khaali"
+            else:
+                out["note"] = f"cloud read {d.status_code}"
         except Exception as e:  # noqa: BLE001
             log.warning("firebase read failed: %s", e)
-    raw = os.environ.get("PHOENIX_HOLDINGS", "").strip()
-    out["note"] = "PHOENIX_HOLDINGS secret nahi mila" if not raw else ""
-    if raw:
-        try:
-            j = json.loads(raw)
-            out["holdings"] = j.get("holdings", j if isinstance(j, list) else [])
-            out["settings"] = j.get("settings", {}) if isinstance(j, dict) else {}
-            out["source"] = "secret"
-        except Exception as e:  # noqa: BLE001
-            log.warning("PHOENIX_HOLDINGS secret is not valid JSON: %s", e)
-            out["note"] = f"PHOENIX_HOLDINGS ka text sahi JSON nahi (length {len(raw)}, shuru: {raw[:12]!r})"
+            out["note"] = "cloud login nahi hua"
+    h, st, note = _secret_holdings()
+    if h:
+        out["holdings"], out["source"] = h, "secret"
+        if not out["settings"]:
+            out["settings"] = st
+    elif not out.get("source"):
+        out["note"] = note or out["note"]
     return out
 
 

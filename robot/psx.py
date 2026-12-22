@@ -19,10 +19,44 @@ log = logging.getLogger("phoenix.psx")
 try:
     import psxdata
     from psxdata.scrapers.realtime import RealtimeScraper
+    from psxdata.scrapers.base import BaseScraper
 except Exception as e:  # library missing in tests
     psxdata = None
     RealtimeScraper = None
+    BaseScraper = None
     log.warning("psxdata not available: %s", e)
+
+_TS = None
+TS_OK = {"ok": None}
+
+
+def timeseries_int(symbol: str) -> list:
+    """Today's intraday ticks for a symbol or index: [[epoch_s, price, volume], ...] (empty on any failure)."""
+    global _TS
+    if BaseScraper is None or TS_OK["ok"] is False:
+        return []
+    try:
+        if _TS is None:
+            _TS = BaseScraper()
+        r = _TS._request("GET", f"https://dps.psx.com.pk/timeseries/int/{symbol}")
+        j = r.json()
+        rows = j.get("data") if isinstance(j, dict) else j
+        out = []
+        for x in rows or []:
+            if isinstance(x, (list, tuple)) and len(x) >= 2:
+                try:
+                    t = float(x[0]); t = t / 1000 if t > 1e11 else t
+                    out.append([t, float(x[1]), float(x[2]) if len(x) > 2 and x[2] is not None else 0.0])
+                except (TypeError, ValueError):
+                    continue
+        out.sort(key=lambda r: r[0])
+        TS_OK["ok"] = True if out else TS_OK["ok"]
+        return out
+    except Exception as e:  # noqa: BLE001
+        log.info("timeseries %s failed: %s", symbol, e)
+        if TS_OK["ok"] is None:
+            TS_OK["ok"] = False  # endpoint not usable from here: stop trying
+        return []
 
 
 def _safe(fn, *a, default=None, **k):
@@ -69,6 +103,8 @@ def live_board() -> pd.DataFrame:
             "change": _pick(cols, "change", avoid=("%", "pct", "percent")),
             "change_pct": _pick(cols, "change_pct", "change_%", "pct", "percent"),
             "volume": _pick(cols, "volume", avoid=("bid", "offer", "ask")),
+            "bid": _pick(cols, "bid_price", "bid"), "bid_vol": _pick(cols, "bid_vol"),
+            "ask": _pick(cols, "offer_price", "ask_price", "offer"), "ask_vol": _pick(cols, "offer_vol", "ask_vol"),
         }
         out = pd.DataFrame({"symbol": df[sym].astype(str).str.strip().str.upper().str.split().str[0]})
         for k, c in mapping.items():
