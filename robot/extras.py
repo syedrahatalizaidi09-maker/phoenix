@@ -45,6 +45,7 @@ def save(name: str, obj) -> None:
 
 # --------------------------------------------------------------- sectors
 _SECTOR_RULES = [
+    ("inv.", "Inv/Securities"), ("securit", "Inv/Securities"), ("modaraba", "Modaraba"), ("leasing", "Leasing"),
     ("bank", "Banks"), ("exploration", "E&P"), ("marketing", "OMC"), ("cement", "Cement"),
     ("fertili", "Fertilizer"), ("power", "Power"), ("technology", "Tech"), ("automobile", "Auto"),
     ("auto", "Auto"), ("textile", "Textile"), ("pharma", "Pharma"), ("engineering", "Engineering"),
