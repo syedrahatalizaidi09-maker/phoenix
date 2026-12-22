@@ -77,6 +77,11 @@ def index_weights() -> dict:
         if t is not None and not t.empty and "idx_weight" in t.columns:
             t["symbol"] = t["symbol"].astype(str).str.upper()
             w[name] = pd.to_numeric(t.set_index("symbol")["idx_weight"], errors="coerce").dropna().to_dict()
+        if not w.get(name) and not scr.empty and "market_cap" in scr:
+            mem = [str(m).upper() for m in (psx.index_members(name) or [])]
+            mc = scr["market_cap"].dropna()
+            w[name] = {s: float(mc[s]) for s in mem if s in mc.index}
+        log.info("weights %s: %d", name, len(w.get(name) or {}))
     return w
 
 
@@ -85,7 +90,13 @@ def prev_closes(today: str) -> dict:
     for name in INDICES:
         k = P.load_hist(name)
         if k is None or len(k) < 2:
-            continue
+            try:
+                k = psx.history(name)
+            except Exception:
+                k = None
+            if k is None or len(k) < 2:
+                log.info("no prev close for %s", name)
+                continue
         last = k["date"].iloc[-1].strftime("%Y-%m-%d")
         out[name] = float(k["close"].iloc[-2] if last == today else k["close"].iloc[-1])
     return out

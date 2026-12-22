@@ -13,8 +13,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: phoenix-live-${{ github.event.schedule || 'manual' }}
-  cancel-in-progress: false
+  group: phoenix-live
+  cancel-in-progress: true
 
 jobs:
   live:
