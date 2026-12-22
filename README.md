@@ -95,3 +95,19 @@ Actions tab › **Phoenix robot** › *Run workflow* › jobs mein `bootstrap` l
 ## 📱 Android APK
 `android/` folder mein Phoenix ki Android app hai. Is mein kuch bhi badle to GitHub khud nayi APK bana kar `apk/Phoenix.apk` mein rakh deta hai.
 Download link: https://syedrahatalizaidi09-maker.github.io/phoenix/apk/Phoenix.apk
+
+
+## 🆕 Phoenix v2 (Dec 2026)
+- **Live Engine** (`.github/workflows/live.yml`): market time mein har ~1 minute prices + KSE-100/KSE-30/KMI-30/All Share. App har 30 second `live` branch se parhti hai. 🟢 LIVE / 🟡 / 🔴 nishan.
+- **Opportunity Center, Screener 2.0, Stock page 2.0** (company description, numbers, timeline), **Dividend Desk**, **Recovery Desk**, **Momentum Burst**, **Active Trades + Journal**, **Export/Backup**, mobile Back button.
+- **Login (Firebase)**: phone + tablet ek jaisa data; robot holdings/trades khud cloud se parhta hai.
+
+### Login ke liye 3 kaam (ek dafa)
+1. **Firestore rules** (Firebase console › Firestore Database › Rules) mein `match /databases/{database}/documents {` ke andar yeh add karke **Publish**:
+   ```
+   match /phoenix/{uid} {
+     allow read, write: if request.auth != null && request.auth.uid == uid;
+   }
+   ```
+2. **Authentication › Sign-in method** mein **Email/Password** enabled ho, aur **Settings › Authorized domains** mein `syedrahatalizaidi09-maker.github.io` ho.
+3. GitHub secrets: `FIREBASE_API_KEY` (config wala apiKey), `FIREBASE_PROJECT_ID` = `metal-guardian`, `PHOENIX_EMAIL`, `PHOENIX_PASSWORD` (wahi jo app mein banaya). Phir `PHOENIX_HOLDINGS` secret ki zaroorat nahi.

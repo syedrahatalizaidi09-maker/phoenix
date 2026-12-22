@@ -2,7 +2,7 @@ name: Phoenix robot
 
 on:
   schedule:
-    - cron: "*/10 3-11 * * 1-5"   # Mon-Fri 08:00-16:59 PKT, every 10 minutes (market time)
+    - cron: "*/15 3-11 * * 1-5"   # Mon-Fri 08:00-16:59 PKT (backup; the Live Engine does market time)
     - cron: "20 * * * *"          # every hour, day and night (news, closing, flows, plan, weekly)
   push:
     paths:
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,4 +54,4 @@ jobs:
           git add data
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git commit -q -m "Phoenix data $(date -u +%Y-%m-%dT%H:%M)"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          for i in 1 2 3; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done

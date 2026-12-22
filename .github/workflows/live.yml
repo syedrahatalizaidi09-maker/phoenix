@@ -1,0 +1,48 @@
+name: Phoenix live engine
+
+on:
+  schedule:
+    - cron: "10 4 * * 1-5"   # 09:10 PKT, morning session (hands over at 14:40)
+    - cron: "30 9 * * 1-5"   # 14:30 PKT, until the close
+  push:
+    paths:
+      - "robot/live.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phoenix-live-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: robot/requirements.txt
+      - name: Install
+        run: pip install -r robot/requirements.txt
+      - name: Live engine
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          PHOENIX_EMAIL: ${{ secrets.PHOENIX_EMAIL }}
+          PHOENIX_PASSWORD: ${{ secrets.PHOENIX_PASSWORD }}
+          PHOENIX_HOLDINGS: ${{ secrets.PHOENIX_HOLDINGS }}
+          APP_URL: ${{ vars.APP_URL }}
+          POLICY_RATE: ${{ vars.POLICY_RATE }}
+        run: |
+          git config user.name "phoenix-robot"
+          git config user.email "phoenix-robot@users.noreply.github.com"
+          python robot/live.py

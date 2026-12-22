@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 from datetime import datetime, time as dtime, timedelta
 
 import numpy as np
@@ -20,6 +21,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(__file__))
 import analysis as A  # noqa: E402
 import extras as X  # noqa: E402
+import company as C  # noqa: E402
 import psx  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -29,6 +31,7 @@ APP_URL = os.environ.get("APP_URL", "")
 POLICY_RATE = float(os.environ.get("POLICY_RATE") or 12)
 MAX_UNIVERSE = 320  # KSE100 + KMI All Share + your holdings
 HIST_KEEP = 420
+IDX = ["KSE100", "KSE30", "KMI30", "ALLSHR"]
 
 # Regular market hours (PKT). Fri has two sessions. Edit if PSX changes timings.
 SESSIONS = {0: [("09:32", "15:30")], 1: [("09:32", "15:30")], 2: [("09:32", "15:30")], 3: [("09:32", "15:30")],
@@ -67,8 +70,10 @@ def pick_jobs(now: datetime, meta: dict) -> list[str]:
     jobs = []
     if not os.path.exists(X.DATA / "universe.json"):
         return ["bootstrap"]
+    lhb = meta.get("live_hb")
+    engine_on = bool(lhb) and (now - datetime.fromisoformat(lhb)).total_seconds() < 9 * 60
     if si["trading_day"]:
-        if si["open"] or (not si["before"] and not si["after"]):  # Fri lunch break counts as live
+        if (si["open"] or (not si["before"] and not si["after"])) and not engine_on:  # Fri lunch break counts as live
             jobs.append("live")
         if si["before"] and t >= dtime(8, 30) and done.get("premarket") != today:
             jobs.append("premarket")
@@ -82,6 +87,8 @@ def pick_jobs(now: datetime, meta: dict) -> list[str]:
         jobs.append("weekly")
     if now.weekday() == 6 and t >= dtime(11, 0) and done.get("maintenance") != today:
         jobs.append("maintenance")
+    if not (X.DATA / "company").exists() and "live" not in jobs:
+        jobs.append("company")
     if "live" not in jobs:
         jobs.append("night")
     if not os.path.exists(X.DATA / "market.json") and "live" not in jobs and "close" not in jobs:
@@ -117,7 +124,13 @@ class Alerter:
     def send(self, key: str, title: str, msg: str, level: str = "info", public: bool = True,
              private: bool = False, important: bool = False, sym: str | None = None):
         day = self.now.strftime("%Y-%m-%d")
-        if self.sent.get(key) == day:
+        if key.startswith("once:"):
+            once = self.meta.setdefault("once", [])
+            if key in once:
+                return
+            once.append(key)
+            self.meta["once"] = once[-400:]
+        elif self.sent.get(key) == day:
             return
         self.sent[key] = day
         if public:
@@ -296,7 +309,7 @@ def regime(base: dict) -> tuple[bool, float, str]:
 def job_bootstrap(ctx):
     base = build_universe([h["symbol"].upper() for h in ctx["priv"]["holdings"] if h.get("symbol")])
     ctx["base"] = base
-    refresh_history(list(base) + ["KSE100"], only_missing=True)
+    refresh_history(list(base) + IDX, only_missing=True)
     ctx["meta"]["kse_w"] = weights_kse100(ctx["meta"])
     k = load_hist("KSE100")
     if k is not None and len(k):
@@ -347,8 +360,12 @@ def job_live(ctx):
                         f"Entry ~{op:.2f}, SL {op - t['atr']:.2f}, TP {op + t['atr']:.2f}. Aaj close tak. "
                         "Yeh model abhi TEST MODE mein hai.", "buy", private=True, sym=t["sym"])
     X.save("track.json", track)
-    # 3) holdings
+    # 3) holdings + active trades
+    intr = X.load("intraday.json", {})
+    ctx["day_hi"] = intr.get("hi", {}) if str(intr.get("t", ""))[:10] == today else {}
     check_holdings(ctx, board, at_close=False)
+    # 3b) momentum bursts (all listed shares, high risk)
+    momentum_scan(ctx, board, uni, si, today)
     # 4) pump scan (public)
     hot = 0
     for s, r in board.iterrows():
@@ -363,6 +380,45 @@ def job_live(ctx):
     # 5) opening check + hourly pulse, news every ~hour
     pulse(ctx, mv, si)
     job_news(ctx)
+
+
+def momentum_scan(ctx, board, uni, si, today):
+    al, now = ctx["al"], ctx["now"]
+    scr = psx.screener()
+    news = X.load("news.json", [])
+    news_syms = {s for n in news[:60] for s in n.get("symbols", [])}
+    track = X.load("track.json", [])
+    have = {t["sym"] for t in track if t.get("type") == "momentum" and t.get("date") == today}
+    names = X.load("symbols.json", {})
+    hi = ctx.get("day_hi", {})
+    found = 0
+    for s, r in board.iterrows():
+        if s in have or found >= 4:
+            continue
+        snap = (uni.get(s) or {}).get("snap") or {}
+        if not snap.get("vavg20") and not scr.empty and s in scr.index:
+            snap = {"vavg20": scr.at[s, "volume_avg_30d"] if "volume_avg_30d" in scr.columns else None}
+        if not snap.get("vavg20"):
+            continue
+        mb = A.momentum_burst(r.to_dict(), snap, si.get("frac", 0), s in news_syms, hi.get(s))
+        if not mb:
+            continue
+        found += 1
+        sec = (uni.get(s) or {}).get("sector") or (names.get(s) or ["", "Others"])[1]
+        mb.update(sym=s, date=today, id=f"mo-{s}-{today}", status="pending", sector=sec,
+                  shariah=bool((uni.get(s) or {}).get("shariah")), t=now.isoformat(timespec="minutes"))
+        track.append(mb)
+        if ctx["priv"]["settings"].get("shariah_only") and not mb["shariah"]:
+            continue
+        al.send(f"mo:{s}", f"⚡ MOMENTUM BURST · {s} · HIGH RISK",
+                f"{s} aaj {mb['pct']}% upar, volume {mb['pace']}x. " + ("Koi news nahi: bila wajah tezi. " if not mb["news"] else "")
+                + f"Entry {mb['entry_lo']}–{mb['entry_hi']} · SL {mb['sl']} · T1 {mb['tp1']} · T2 {mb['tp2']} · 1–3 din. "
+                  "Chhoti raqam, SL zaroor. Aisi tezi achanak palat sakti hai.", "buy", important=True, sym=s)
+    if found:
+        X.save("track.json", track[-800:])
+        sigs = X.load("signals.json", {})
+        sigs["momentum"] = [t for t in track if t.get("type") == "momentum" and t.get("status") in ("pending", "open")][-15:]
+        X.save("signals.json", sigs)
 
 
 def pulse(ctx, mv, si):
@@ -413,6 +469,10 @@ def check_holdings(ctx, board: pd.DataFrame | None, at_close: bool):
         for a in A.holding_checks(h, price, u.get("snap", {}), df, u.get("fv", {}), u.get("pump", {}),
                                   u.get("shariah", True), priv["settings"].get("shariah_only", False), sec_flow, at_close):
             al.send(f"h:{s}:{a['rule']}", a["title"], a["msg"], a["level"], public=False, private=True, sym=s)
+        if h.get("type") in ("swing", "intraday", "momentum"):
+            ldcp = float(board.loc[s, "ldcp"]) if (board is not None and not board.empty and s in board.index) else None
+            for a in A.trade_checks(h, price, u.get("snap", {}), ctx.get("day_hi", {}).get(s), ldcp, ctx["now"], at_close):
+                al.send(a["key"], a["title"], a["msg"], a["level"], public=False, private=True, sym=s)
 
 
 def job_close(ctx, bootstrap=False):
@@ -428,7 +488,7 @@ def job_close(ctx, bootstrap=False):
         except Exception as e:  # noqa: BLE001
             log.warning("bootstrap market view failed: %s", e)
     if traded and not bootstrap:
-        refresh_history(list(base) + ["KSE100"], only_missing=False)  # real OHLC from PSX
+        refresh_history(list(base) + IDX, only_missing=False)  # real OHLC from PSX
         stale = [s_ for s_ in base if (load_hist(s_) is not None and load_hist(s_)["date"].iloc[-1].strftime("%Y-%m-%d") != today)]
         append_today(board, stale, today)
         if meta.get("kse_w") is None or now.weekday() == 0:
@@ -477,6 +537,10 @@ def job_close(ctx, bootstrap=False):
                   "ff": sc.get("free_float"), "mcap": sc.get("market_cap"), "sector_pe": spe,
                   "snap": snap, "fv": fv, "pump": pump, "score": scs}
         sig = A.swing_signal(df, ok_regime)
+        if sig:
+            atr_ = snap.get("atr")
+            sig["eta1"] = A.eta_days(sig["tp1"] - price, atr_)
+            sig["eta2"] = A.eta_days(sig["tp2"] - price, atr_)
         if sig and s not in open_syms:
             sig.update(sym=s, date=today, sector=b["sector"], shariah=b["shariah"], id=f"sw-{s}-{today}",
                        status="pending")
@@ -498,6 +562,12 @@ def job_close(ctx, bootstrap=False):
         errs.insert(0, {"t": now.isoformat(timespec="minutes"), "job": "close-symbols", "error": f"{len(bad)} shares fail",
                         "trace": "\n".join(f"{b['sym']}: {b['error']}" for b in bad[:10]) + "\n" + bad[0]["trace"]})
         X.save("errors.json", errs[:20])
+    # momentum / other tracked trades outside the universe
+    for t in track:
+        if t.get("status") in ("pending", "open") and t["sym"] not in base and t.get("type") == "momentum":
+            hdf = psx.history(t["sym"])
+            if hdf is not None and not hdf.empty:
+                X.evaluate_signal(t, hdf)
     X.save("universe.json", uni)
     track = [t for t in track if not (t["type"] == "intraday" and t["date"] == today)] + new_sw + intra_setups
     seen_ids, dedup = set(), []
@@ -513,11 +583,22 @@ def job_close(ctx, bootstrap=False):
               "fv": u["fv"].get("fv"), "gap": u["fv"].get("gap"), "dy": u.get("dy"), "price": u["price"]}
              for s, u in lt if u["pump"]["level"] != "high" and (u.get("pe") or 0) > 0][:30]
     sigs = {"t": now.isoformat(timespec="minutes"), "regime": {"ok": ok_regime, "breadth": breadth50, "kse_trend": ktrend},
+            "momentum": [t for t in track if t.get("type") == "momentum" and t.get("status") in ("pending", "open")][-15:],
             "swing": [t for t in track if t["type"] == "swing" and t.get("status") in ("pending", "open")][-20:],
             "intraday": [t for t in track if t["type"] == "intraday" and t.get("status") == "pending"][-15:],
             "long": longs, "stats": X.tracker_stats(track),
             "recent": [t for t in track if t.get("status") in ("win", "loss")][-40:]}
     X.save("signals.json", sigs)
+    try:
+        if not bootstrap:
+            hold = [h["symbol"].upper() for h in ctx["priv"]["holdings"] if h.get("symbol")]
+            rot = sorted(base)
+            k = (now.toordinal() % 4)
+            job_company(ctx, list(dict.fromkeys(hold + rot[k::4])))
+        build_dividends(base)
+        build_opps(uni, sigs, flows, smart)
+    except Exception as e:  # noqa: BLE001
+        log.warning("opps/dividends failed: %s", e)
     if bootstrap:
         return
     st = ctx["priv"]["settings"]
@@ -532,6 +613,143 @@ def job_close(ctx, bootstrap=False):
     plan_check(ctx, mv)
     filings_check(ctx, uni)
     closing_report(ctx, mv, uni, flows, ok_regime, breadth50)
+
+
+def job_company(ctx, symbols: list[str]):
+    import requests as _rq
+    ses = _rq.Session()
+    n = 0
+    for s in symbols:
+        d = C.fetch_company(s, ses)
+        if d:
+            X.save(f"company/{s}.json", d)
+            n += 1
+        time.sleep(0.3)
+    log.info("company pages: %d/%d", n, len(symbols))
+    build_dividends(X.load("universe_base.json", {}))
+
+
+def _d(s):
+    for fmt in ("%B %d, %Y %I:%M %p", "%B %d, %Y", "%b %d, %Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(str(s).strip(), fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def build_dividends(base: dict):
+    names = X.load("symbols.json", {})
+    uni = X.load("universe.json", {})
+    today = X.now().strftime("%Y-%m-%d")
+    upcoming, comp, actions = [], {}, []
+    for f in (X.DATA / "company").glob("*.json") if (X.DATA / "company").exists() else []:
+        c = X.load(f"company/{f.name}", {})
+        s = c.get("sym") or f.stem
+        pays = c.get("payouts") or []
+        nm, sec = (names.get(s) or [s, (base.get(s) or {}).get("sector", "Others")])[:2]
+        price = (uni.get(s) or {}).get("price")
+        hist = []
+        for p in pays:
+            for it in p.get("items", []):
+                row = {"sym": s, "name": nm, "sector": sec, "kind": it["kind"], "pct": it["pct"], "rs": it.get("rs"),
+                       "final": it.get("final"), "period": p.get("period"), "announced": p.get("announced"),
+                       "ex_date": p.get("ex_date"), "last_buy": p.get("last_buy"), "bc_start": p.get("bc_start"),
+                       "bc_end": p.get("bc_end"), "shariah": bool((base.get(s) or {}).get("shariah")), "price": price}
+                hist.append(row)
+                if p.get("bc_start") and p["bc_start"] >= today:
+                    (upcoming if it["kind"] == "cash" else actions).append(row)
+        if not hist:
+            continue
+        cash = [h for h in hist if h["kind"] == "cash" and h.get("rs")]
+        nxt = None
+        for h in cash:
+            a = _d(h.get("announced"))
+            if a:
+                guess = a.replace(year=a.year + 1)
+                if guess.strftime("%Y-%m-%d") >= today and (nxt is None or guess < nxt[0]):
+                    nxt = (guess, h["rs"], h["period"])
+        yr = {}
+        for h in cash:
+            a = _d(h.get("announced"))
+            if a:
+                yr[a.year] = round(yr.get(a.year, 0) + h["rs"], 2)
+        comp[s] = {"name": nm, "sector": sec, "pattern": c.get("div_pattern"), "face": c.get("face"),
+                   "history": hist[:8], "yearly_rs": yr, "price": price, "dy": (uni.get(s) or {}).get("dy"),
+                   "eps": c.get("eps_last"), "next_est": {"month": nxt[0].strftime("%Y-%m"), "rs": nxt[1], "period": nxt[2]} if nxt else None}
+    upcoming.sort(key=lambda r: r["bc_start"])
+    actions.sort(key=lambda r: r["bc_start"])
+    X.save("dividends.json", {"t": X.now().isoformat(timespec="minutes"), "upcoming": upcoming, "actions": actions,
+                              "companies": comp})
+
+
+def build_opps(uni: dict, sigs: dict, flows: dict, smart: dict):
+    news = X.load("news.json", [])[:60]
+    divs = X.load("dividends.json", {}).get("companies", {})
+    sec_news = {}
+    for n in news:
+        for sct in n.get("sectors", []):
+            sec_news[sct] = sec_news.get(sct, 0) + (1 if n["dir"] == "up" else -1 if n["dir"] == "down" else 0)
+    sw = {t["sym"]: t for t in sigs.get("swing", [])}
+    mo = {t["sym"]: t for t in sigs.get("momentum", [])}
+    by = {}
+    for s, u in uni.items():
+        sn, fv, sc = u.get("snap", {}), u.get("fv", {}), u.get("score", {})
+        price, atr = u.get("price"), sn.get("atr") or 0
+        if not price:
+            continue
+        tags, plan = [], None
+        liq = round((sn.get("vavg20") or 0) * price / 1e7, 2)
+        if s in sw:
+            t = sw[s]
+            tags.append("swing")
+            plan = {"kind": "Swing", "entry": [t["entry_lo"], t["entry_hi"]], "sl": t["sl"], "tp1": t["tp1"], "tp2": t["tp2"],
+                    "eta": f"T1 ~{t.get('eta1') or '?'} din, T2 ~{t.get('eta2') or '?'} din", "why": t.get("why", [])}
+        if s in mo:
+            t = mo[s]
+            tags.append("momentum")
+            plan = plan or {"kind": "Momentum (high risk)", "entry": [t["entry_lo"], t["entry_hi"]], "sl": t["sl"],
+                            "tp1": t["tp1"], "tp2": t["tp2"], "eta": "1–3 din", "why": t.get("why", [])}
+        hh = sn.get("hh55")
+        if hh and sn.get("trend") == "up" and 0.97 * hh <= price <= hh:
+            tags.append("breakout")
+            plan = plan or {"kind": "Breakout watch", "entry": [round(hh * 1.002, 2), round(hh * 1.02, 2)],
+                            "sl": round(hh - 2 * atr, 2) if atr else None, "tp1": round(hh + 2 * atr, 2) if atr else None,
+                            "tp2": round(hh + 4 * atr, 2) if atr else None,
+                            "eta": f"Breakout ke baad T1 ~{A.eta_days(2 * atr, atr) or '?'} din", "why": [f"55-din high {hh} ke qareeb, trend up"]}
+        if sc.get("total", 0) >= 65 and (fv.get("gap") or 0) >= 15 and sn.get("trend") != "down" and (u.get("pe") or 0) > 0:
+            tags.append("value")
+            plan = plan or {"kind": "Long-term value", "entry": [sn.get("support") or round(price * 0.97, 2), price],
+                            "sl": round(price - 2.5 * atr, 2) if atr else None, "tp1": fv.get("fv"), "tp2": None,
+                            "eta": "6–12 mahine (fair value tak)", "why": [f"Fair value {fv.get('fv')} ({fv.get('gap')}% discount)", f"Score {sc.get('total')}"]}
+        dyv = u.get("dy") or 0
+        if dyv >= 6 and (u.get("pe") or 0) > 0:
+            tags.append("dividend")
+            nx = (divs.get(s) or {}).get("next_est")
+            plan = plan or {"kind": "Dividend", "entry": [sn.get("support") or round(price * 0.97, 2), price],
+                            "sl": round(price - 2.5 * atr, 2) if atr else None,
+                            "tp1": fv.get("fv") if (fv.get("fv") or 0) > price else None, "tp2": None,
+                            "eta": f"Agla dividend ~{nx['month']} (andaza Rs {nx['rs']})" if nx else "Dividend + 6–12 mahine",
+                            "why": [f"Dividend yield {dyv}%"]}
+        if not tags:
+            continue
+        plan["invalid"] = plan.get("sl")
+        rr = None
+        if plan.get("sl") and plan.get("tp1") and price > plan["sl"] and plan["tp1"] > price:
+            rr = round((plan["tp1"] - price) / (price - plan["sl"]), 1)
+        by.setdefault(u["sector"], []).append({"sym": s, "name": u.get("name"), "tags": tags, "score": sc.get("total"),
+                                               "price": price, "shariah": u.get("shariah"), "liq_cr": liq, "rr": rr,
+                                               "thin": liq < 0.5, "plan": plan, "pump": u.get("pump", {}).get("level")})
+    sectors = []
+    for name, items in by.items():
+        r5 = [uni[i["sym"]]["snap"].get("r5") or 0 for i in items]
+        score = round(sum(r5) / len(r5) + (smart.get(name, 0) or 0) / 20 + sec_news.get(name, 0) * 0.5
+                      + sum(i["score"] or 0 for i in items) / len(items) / 20, 2)
+        items.sort(key=lambda i: (-len(i["tags"]), -(i["score"] or 0)))
+        sectors.append({"name": name, "score": score, "flow_cr": round(smart.get(name, 0) or 0, 1), "news": sec_news.get(name, 0),
+                        "n": len(items), "items": items[:12]})
+    sectors.sort(key=lambda x: -x["score"])
+    X.save("opportunities.json", {"t": X.now().isoformat(timespec="minutes"), "sectors": sectors})
 
 
 def plan_check(ctx, mv):
@@ -775,7 +993,8 @@ def job_weekly(ctx):
 
 def job_maintenance(ctx):
     base = build_universe([h["symbol"].upper() for h in ctx["priv"]["holdings"] if h.get("symbol")])
-    refresh_history(list(base) + ["KSE100"], only_missing=False)
+    job_company(ctx, list(base))
+    refresh_history(list(base) + IDX, only_missing=False)
     ctx["meta"]["kse_w"] = weights_kse100(ctx["meta"])
     k = load_hist("KSE100")
     if k is not None and len(k):
@@ -830,6 +1049,9 @@ def main(argv):
                 job_weekly(ctx); done["weekly"] = today
             elif j == "maintenance":
                 job_maintenance(ctx); done["maintenance"] = today
+            elif j == "company":
+                job_company(ctx, list(dict.fromkeys([h["symbol"].upper() for h in priv.get("holdings", []) if h.get("symbol")]
+                                                    + sorted(ctx["base"]))))
         except Exception as e:  # noqa: BLE001
             import traceback
             log.exception("job %s failed: %s", j, e)

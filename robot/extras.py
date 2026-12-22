@@ -340,6 +340,23 @@ def evaluate_signal(sig: dict, bars: pd.DataFrame) -> dict:
         sig.update(status=res, entry=round(float(e), 2), exit=round(float(x), 2),
                    pnl=round((x / e - 1 - 2 * 0.0018) * 100, 2), closed=str(b.date.date()))
         return sig
+    if sig["type"] == "momentum":
+        e, sl, tp = float(sig["price"]), sig["sl"], sig["tp1"]
+        for k, (_, b) in enumerate(after.head(3).iterrows()):
+            if b.low <= sl:
+                x, res = min(b.open, sl), "loss"
+            elif b.high >= tp:
+                x, res = max(b.open, tp) if b.open >= tp else tp, "win"
+            elif k == 2 or k + 1 == len(after.head(3)) and len(after) >= 3:
+                x, res = b.close, ("win" if b.close > e * 1.0036 else "loss")
+            else:
+                continue
+            sig.update(status=res, entry=round(e, 2), exit=round(float(x), 2), pnl=round((x / e - 1 - 2 * 0.0018) * 100, 2),
+                       closed=str(b.date.date()), days=k + 1)
+            return sig
+        sig.update(status="open", entry=round(e, 2), last=round(float(after.iloc[-1].close), 2),
+                   pnl_open=round((float(after.iloc[-1].close) / e - 1) * 100, 2))
+        return sig
     e = float(after.iloc[0].open)
     if e > (sig.get("entry_hi") or e) * 1.01:
         sig.update(status="skipped", note="Open entry zone se upar khula")
@@ -365,7 +382,7 @@ def evaluate_signal(sig: dict, bars: pd.DataFrame) -> dict:
 
 def tracker_stats(track: list[dict]) -> dict:
     out = {}
-    for typ in ("swing", "intraday", "plan"):
+    for typ in ("swing", "intraday", "momentum", "plan"):
         done = [t for t in track if t.get("type") == typ and t.get("status") in ("win", "loss")]
         if not done:
             out[typ] = {"n": 0}

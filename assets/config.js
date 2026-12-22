@@ -1,11 +1,13 @@
-/* Phoenix config. Firebase is optional: paste the same web config you use for Metal Guardian
-   (Firebase console > Project settings > Your apps > Web app > Config). Leave empty to keep
-   holdings only on this phone. */
+/* Phoenix config */
 window.PHX_CONFIG = {
+  repo: "syedrahatalizaidi09-maker/phoenix",
+  loginEmail: "zaidi.blue09@gmail.com",
   firebase: {
-    // apiKey: "AIza...",
-    // authDomain: "metal-guardian.firebaseapp.com",
-    // projectId: "metal-guardian",
-    // appId: "1:...:web:..."
+    apiKey: "AIzaSyC1-EUWJTLnsL3xARoRquNDclIg62xr0hg",
+    authDomain: "metal-guardian.firebaseapp.com",
+    projectId: "metal-guardian",
+    storageBucket: "metal-guardian.firebasestorage.app",
+    messagingSenderId: "534256237299",
+    appId: "1:534256237299:web:207a8ccb616a00d58f1586"
   }
 };

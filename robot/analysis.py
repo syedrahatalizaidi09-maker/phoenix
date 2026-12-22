@@ -8,6 +8,7 @@ were backtested on 40 PSX stocks (2016-2026, costs 0.18% per side):
 from __future__ import annotations
 
 import math
+from datetime import time as time_
 
 import numpy as np
 import pandas as pd
@@ -324,3 +325,85 @@ def scenarios(idx_pct_today: float | None, breadth_pct: float, flow_net_5d: floa
     mid = max(100 - up - down, 10)
     tot = up + down + mid
     return {"up": round(up / tot * 100), "flat": round(mid / tot * 100), "down": round(down / tot * 100), "score": round(s, 1)}
+
+
+# ------------------------------------------------------ momentum burst
+def upper_limit(ldcp: float) -> float:
+    return ldcp + max(0.10 * ldcp, 1.0) if ldcp < 10 else ldcp * 1.10
+
+
+def momentum_burst(row: dict, snap: dict, frac_day: float, has_news: bool, day_hi: float | None) -> dict | None:
+    """Unusual surge (often with no news). High risk, short holding (1-3 days)."""
+    try:
+        p, ld, v = float(row["current"]), float(row["ldcp"]), float(row.get("volume") or 0)
+    except Exception:
+        return None
+    if not ld or p <= 0 or frac_day < 0.04:
+        return None
+    pct = (p / ld - 1) * 100
+    va = snap.get("vavg20") or 0
+    pace = (v / max(frac_day, 0.08)) / va if va else 0
+    if pct < 5 or pace < 4 or p * v < 5e6:
+        return None
+    ul = upper_limit(ld)
+    atr = snap.get("atr") or p * 0.04
+    hi = max(day_hi or p, p)
+    if hi > p * 1.03:  # already fading from the day's high
+        return None
+    sl = round(max(ld, p - 1.2 * atr, p * 0.94), 2)
+    return {"type": "momentum", "side": "BUY", "price": round(p, 2), "pct": round(pct, 1), "pace": round(pace, 1),
+            "entry_lo": round(p * 0.99, 2), "entry_hi": round(p * 1.01, 2), "sl": sl,
+            "tp1": round(min(p * 1.05, ul), 2), "tp2": round(ul if ul > p * 1.02 else p * 1.08, 2), "hold_days": 3,
+            "news": has_news, "near_circuit": p >= ul * 0.985,
+            "why": [f"Aaj {pct:.1f}% upar", f"Volume pace {pace:.0f}x", "Koi news nahi: bila wajah tezi" if not has_news else "News ke saath tezi",
+                    "Upper circuit ke qareeb" if p >= ul * 0.985 else f"Upper circuit {ul:.2f}"]}
+
+
+def momentum_exit(entry: float, price: float, day_hi: float | None, ldcp: float | None) -> str | None:
+    if day_hi and day_hi > entry and price <= day_hi * 0.96:
+        return f"Din ke high {day_hi:.2f} se 4% gir gaya: momentum toot raha hai"
+    if ldcp and price < ldcp:
+        return "Price kal ke close se neeche: tezi khatam"
+    return None
+
+
+# ------------------------------------------------------ timelines
+def eta_days(distance: float, atr: float | None, speed: float = 0.55) -> int | None:
+    """Rough trading days to move `distance` when a stock moves ~atr/day with ~55% directional efficiency."""
+    if not atr or atr <= 0 or distance is None:
+        return None
+    return max(1, round(abs(distance) / (atr * speed)))
+
+
+def trade_checks(h: dict, price: float, snap: dict, day_hi: float | None, ldcp: float | None, now, at_close: bool) -> list[dict]:
+    """Monitoring for trades taken from signals (type swing / intraday / momentum)."""
+    out, s, typ = [], h["symbol"], h.get("type")
+    e = float(h.get("avg") or 0)
+    if not e or not price:
+        return out
+    pl = (price / e - 1) * 100
+    tid = h.get("id") or f"{s}-{h.get('date')}"
+    tp1, tp2 = h.get("tp1"), h.get("tp2") or h.get("target")
+    if tp2 and price >= float(tp2):
+        out.append({"key": f"once:{tid}:tp2", "level": "sell", "title": f"🎯 {s} Target 2 hit",
+                    "msg": f"{typ} trade ka aakhri target {float(tp2):.2f} aa gaya ({pl:+.1f}%). Becho ya poora profit lock karo."})
+    elif tp1 and price >= float(tp1):
+        out.append({"key": f"once:{tid}:tp1", "level": "sell", "title": f"🎯 {s} Target 1 hit",
+                    "msg": f"Target 1 {float(tp1):.2f} aa gaya ({pl:+.1f}%). Aadha becho aur stop-loss entry ({e:.2f}) par le aao."})
+    if typ == "intraday" and now.time() >= (time_(15, 50) if now.weekday() == 4 else time_(15, 0)):
+        out.append({"key": f"once:{tid}:close", "level": "sell", "title": f"⏰ {s} intraday band karo",
+                    "msg": f"Intraday trade aaj hi band karna tha. Abhi {pl:+.1f}%. Market band hone se pehle nikal jao."})
+    if typ == "momentum":
+        why = momentum_exit(e, price, day_hi, ldcp)
+        if why:
+            out.append({"key": f"{tid}:mexit", "level": "sell", "title": f"🔴 {s} momentum khatam · becho",
+                        "msg": f"{why}. Abhi {pl:+.1f}%. Aisi tezi wapas girti hai, foran nikalna behtar."})
+    vu = h.get("valid_until")
+    if vu and now.strftime("%Y-%m-%d") > str(vu):
+        out.append({"key": f"once:{tid}:expired", "level": "warn", "title": f"⏰ {s} trade ka waqt khatam",
+                    "msg": f"Is {typ} trade ki muddat ({vu}) guzar gayi. Abhi {pl:+.1f}%. Setup nahi chala to nikal jao."})
+    atr = snap.get("atr")
+    if typ == "swing" and atr and price >= e + atr and snap.get("trend") == "up" and not (tp1 and price >= float(tp1)):
+        out.append({"key": f"once:{tid}:strong", "level": "info", "title": f"➕ {s} trade mazboot",
+                    "msg": f"Price entry se 1 ATR upar ({pl:+.1f}%), trend up. Hold karo; chahein to thora mazeed lein aur SL entry par rakhein."})
+    return out
