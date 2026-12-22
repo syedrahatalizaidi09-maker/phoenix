@@ -37,10 +37,21 @@ def load(name: str, default):
         return default
 
 
+def _clean(o):
+    """Browsers cannot read NaN/Infinity in JSON: turn them into null."""
+    if isinstance(o, float):
+        return o if o == o and o not in (float("inf"), float("-inf")) else None
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    return o
+
+
 def save(name: str, obj) -> None:
     p = DATA / name
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str), encoding="utf-8")
+    p.write_text(json.dumps(_clean(obj), ensure_ascii=False, separators=(",", ":"), default=str), encoding="utf-8")
 
 
 # --------------------------------------------------------------- sectors

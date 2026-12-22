@@ -3,6 +3,7 @@
 'use strict';
 const CFG = window.PHX_CONFIG || {};
 const $ = (s, el = document) => el.querySelector(s);
+const md = s => String(s ?? '').replace(/\*\*|__|^#+\s*/gm, '').replace(/^\s*[-*]\s+/gm, '• ');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n2 = (x, d = 2) => (x === null || x === undefined || x === '' || isNaN(x)) ? '–' : Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const n0 = x => n2(x, 0);
@@ -23,6 +24,8 @@ const IC = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   back: '<path d="M15 18l-6-6 6-6"/>', send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.6 2.5 2 2.5.9 2.5 2-1.1 2-2.5 2c-1.1 0-2.1-.6-2.6-1.6M12 6v2M12 16v2"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   mkt: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   list: '<path d="M4 6h10M4 12h7M4 18h5M17 5v14l3-3M17 19l-3-3"/>',
   filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'
@@ -232,7 +235,7 @@ function topBar() {
   const t = liveUse() ? S.live.t : (S.d.market?.t || S.d.meta?.updated);
   return `<div class="top"><div class="brand"><div class="row" style="gap:8px">${flame}<span class="nm">phoenix</span></div>
   <div class="row" style="gap:4px"><button class="shbtn ${S.set.shariah_only ? 'on' : ''}" data-act="shToggle" aria-pressed="${!!S.set.shariah_only}">☪ Shariah</button>
-  <a class="iconbtn" href="#/stocks" data-act="focusSearch" aria-label="Search">${svg('scr', 22)}</a><a class="iconbtn" href="#/chat" aria-label="Phoenix AI">${svg('chat', 21)}</a><a class="iconbtn" href="#/settings" aria-label="Settings">${svg('gear', 21)}</a></div></div>
+  <a class="iconbtn" href="#/stocks" data-act="focusSearch" aria-label="Search">${svg('scr', 22)}</a><a class="iconbtn" href="#/more" aria-label="Aur features">${svg('menu', 22)}</a></div></div>
   <div class="strip"><span class="st">${lbl} <span class="ldot ${dot}"></span></span><span class="num">KSE100 <span data-px="KSE100">${k.value ? n0(k.value) : '–'}</span> <span class="${cls(k.ch)}">${k.ch != null ? sgn(k.ch, 0) + (k.ch < 0 ? '▼' : '▲') + sgn(k.pct) + '%' : ''}</span></span><span class="mut">${t ? pktTime(t) : ''}</span></div></div>`;
 }
 function stkRow(sym) {
@@ -243,7 +246,7 @@ function stkRow(sym) {
   return `<div class="stk${fl}" data-go="#/stock/${sym}" role="link" tabindex="0">${avatar(sym)}<div class="nm"><div class="s">${sym}${u?.shariah ? ' <span class="tiny up" title="Shariah">☪</span>' : ''}${q.flag ? `<span class="flag">${esc(q.flag)}</span>` : ''}</div><div class="n">${esc(name)}</div></div>
   <div class="hl"><div><div class="l">HIGH</div><div class="v">${n2(q.hi)}</div></div><div><div class="l">LOW</div><div class="v">${n2(q.lo)}</div></div><div><div class="l">VOLUME</div><div class="v">${fmtVol(q.vol)}</div></div><div><div class="l">LDCP</div><div class="v">${n2(q.ldcp)}</div></div></div>
   <div class="tri ${dir}"></div><div class="pr"><div class="p">${n2(q.p)}</div><div class="c ${cls(q.ch)}">${q.ch != null ? `${sgn(q.ch)} (${sgn(q.pct)}%)` : ''}</div></div>
-  ${S.set.details !== false ? `<div class="xline">${L ? `<span>🔒 ${n2(L.dn)} – ${n2(L.up)}</span>` : ''}${q.bid ? `<span>Bid <b class="sub">${n2(q.bid)}</b>×${n0(q.bidv)}</span>` : ''}${q.ask ? `<span>Ask <b class="sub">${n2(q.ask)}</b>×${n0(q.askv)}</span>` : ''}${lkb}</div>` : ''}</div>`;
+  ${S.set.details2 ? `<div class="xline">${L ? `<span>🔒 ${n2(L.dn)} – ${n2(L.up)}</span>` : ''}${q.bid ? `<span>Bid <b class="sub">${n2(q.bid)}</b>×${n0(q.bidv)}</span>` : ''}${q.ask ? `<span>Ask <b class="sub">${n2(q.ask)}</b>×${n0(q.askv)}</span>` : ''}${lkb}</div>` : ''}</div>`;
 }
 function allSyms() {
   const s = new Set(Object.keys((liveUse() && S.live.prices) || S.d.market?.live || {}));
@@ -324,7 +327,7 @@ function impactBlock(n = 4) {
   const im = S.d.impact; if (!im) return '';
   const mi = myImpact(), top = im.items.slice().sort((a, b) => b.importance - a.importance || String(b.t).localeCompare(String(a.t))).slice(0, n);
   return `${sectionHead('📰', 'Impact Desk', '#/impact')}
-  <div class="card ai"><div class="sb"><div class="lbl">✦ KHABRON, DATA AUR EVENTS KA ASAR</div><span class="tiny mut">${ago(im.summary?.t)}</span></div><div class="txt">${esc(im.summary?.text || '')}</div>
+  <div class="card ai"><div class="sb"><div class="lbl">✦ KHABRON, DATA AUR EVENTS KA ASAR</div><span class="tiny mut">${ago(im.summary?.t)}</span></div><div class="txt">${esc(md(im.summary?.text || ''))}</div>
   ${mi.length ? `<div style="margin-top:10px;border-top:1px solid var(--aib);padding-top:8px"><div class="lbl">AAP KI HOLDINGS PAR</div>${mi.map(x => `<div class="small" style="margin-top:4px">${arrowOf(x.d)} <a href="#/stock/${x.s}" class="b">${x.s}</a> <span class="sub">${esc(x.why)}</span></div>`).join('')}</div>` : ''}</div>
   ${top.map(it => impactCard(it, true)).join('')}`;
 }
@@ -338,7 +341,7 @@ function vImpact() {
   if (!im) return `${backHeader('📰 Impact Desk')}<div class="card empty">Robot agli news run mein yeh banayega.</div>`;
   const items = im.items.filter(it => f === 'all' || it.kind === f || (f === 'mine' && it.shares.some(s => S.holdings.some(h => h.symbol === s.sym))));
   return `${backHeader('📰 Impact Desk', 'News · data · events · results · mergers → sectors aur shares')}<div class="col">
-  <div class="card ai"><div class="lbl">✦ SUMMARY</div><div class="txt">${esc(im.summary?.text || '')}</div></div>
+  <div class="card ai"><div class="lbl">✦ SUMMARY</div><div class="txt">${esc(md(im.summary?.text || ''))}</div></div>
   ${sectorPulse()}
   <div class="hs">${[['all', 'Sab'], ['mine', 'Meri holdings'], ['macro', 'Maeeshat/data'], ['corporate', 'Company'], ['sector', 'Sector data'], ['event', 'Events'], ['market', 'Market']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="impF" data-v="${k}">${l}</button>`).join('')}</div>
   ${items.map(it => impactCard(it)).join('') || '<div class="card empty">Is filter mein kuch nahi.</div>'}
@@ -437,7 +440,7 @@ function vHomeOld() {
   ${login}
   ${news.length ? `${sectionHead(svg('chat', 18), 'Latest Business News')}<div class="hs">${news.map(n => `<a class="news" href="${esc(n.link)}" target="_blank" rel="noopener"><div class="row tiny" style="gap:6px">${(n.symbols || []).slice(0, 2).map(s => `<span class="pill">${s} <span class="${cls(dayPct(s))}">${dayPct(s) != null ? sgn(dayPct(s)) + '%' : ''}</span></span>`).join('')}${(n.sectors || []).slice(0, 1).map(s => `<span class="pill">${esc(s)}</span>`).join('')}</div><div class="tt">${esc(n.title)}</div><div class="sb tiny mut"><span>${esc(n.src)} · ${ago(n.t)}</span><span class="b ${n.dir === 'up' ? 'up' : n.dir === 'down' ? 'dn' : 'mut'}">${n.dir === 'up' ? '⬆ asar' : n.dir === 'down' ? '⬇ asar' : ''}</span></div></a>`).join('')}</div>` : ''}
   <div class="sb card" style="padding:12px 14px"><span class="h teal" style="font-size:18px">KSE100</span><span class="h num" style="font-size:18px;color:#5FE0CC">${k.value ? n2(k.value) : '–'}</span><span class="b ${cls(k.ch)}">${k.ch != null ? (k.ch < 0 ? '▼ ' : '▲ ') + sgn(k.ch) : ''}</span></div>
-  <div class="card ai"><div class="sb"><div class="lbl">✦ AI SUMMARY</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div><div class="txt" id="mktAI">${esc(S.ai.mkt || sum?.text || 'Robot ki report ka intezar.')}</div></div>
+  <div class="card ai"><div class="sb"><div class="lbl">✦ AI SUMMARY</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div><div class="txt" id="mktAI">${esc(md(S.ai.mkt || sum?.text || 'Robot ki report ka intezar.'))}</div></div>
   ${impactBlock(4)}
   ${myAlerts.length ? `<div class="sb"><div class="h" style="font-size:17px">Aap ki holdings</div><a class="small teal" href="#/holdings">Sab dekho ›</a></div>${myAlerts.map(alertRow).join('')}` : ''}
   ${opp.length ? `${sectionHead('🔥', 'Aaj ke mauqe', '#/opps')}<div class="card list" style="padding:2px 14px">${opp.map(it => `<a class="li" href="#/stock/${it.sym}"><div class="row" style="gap:10px">${avatar(it.sym, 1)}<div><div class="b">${it.sym} <span class="tiny mut">${esc(it.sector)}</span></div><div>${it.tags.map(tagHtml).join('')}</div></div></div><div style="text-align:right"><div class="b">${n2(price(it.sym) || it.price)}</div><div class="tiny mut">${esc(it.plan?.eta || '')}</div></div></a>`).join('')}</div>` : ''}
@@ -473,48 +476,34 @@ function vHome() {
   const rep = S.d.reports || {}, st = liveUse() ? S.live.status : S.d.meta?.status;
   const sum = st === 'open' ? rep.pulse?.[0] : (rep.closing && st !== 'pre' ? rep.closing : rep.premarket || rep.pulse?.[0]);
   const hv = S.holdings.map(holdingView), alerts = hv.flatMap(x => x.alerts);
-  const news = (S.d.news || []).slice(0, 12);
-  const login = CFG.firebase?.apiKey && !S.user ? `<a class="card row" href="#/settings" style="border-color:var(--aib)"><div style="font-size:20px">🔐</div><div><div class="b small">Login karein</div><div class="tiny mut">Login ke baad aap ka saara data (holdings, trades, journal) yahin dashboard par aa jayega, phone aur tablet dono par</div></div></a>` : '';
-  // portfolio
+  const login = CFG.firebase?.apiKey && !S.user ? `<a class="card row" href="#/settings" style="border-color:var(--aib)"><div style="font-size:20px">🔐</div><div><div class="b small">Login karein</div><div class="tiny mut">Login ke baad aap ka saara data yahin aa jayega</div></div></a>` : '';
   const val = hv.reduce((a, x) => a + (x.val || 0), 0), cost = hv.reduce((a, x) => a + x.h.qty * x.h.avg, 0);
   const tdy = hv.reduce((a, x) => { const q = Q(x.h.symbol); if (!q || q.ldcp == null || x.p == null) return a; return a + x.h.qty * (x.p - (x.h.date && x.h.date >= today() ? x.h.avg : q.ldcp)); }, 0);
-  const pf = S.holdings.length ? dashCard('#/holdings', '💼', 'Meri Portfolio', `<div class="sb"><div><div class="tiny mut">MARKET VALUE</div><div class="h num" style="font-size:22px;color:#5FE0CC">Rs ${n0(val)}</div></div>
-    <div style="text-align:right"><div class="small">Aaj <b class="${cls(tdy)}">${sgn(tdy, 0)}</b></div><div class="small">Kul <b class="${cls(val - cost)}">${sgn(val - cost, 0)} (${cost ? sgn((val - cost) / cost * 100, 1) : 0}%)</b></div></div></div>
-    <div class="chips" style="margin-top:8px">${S.holdings.length} shares · ${hv.filter(x => x.h.type !== 'long').length} active trades${alerts.length ? ` · <span class="dn b">${alerts.filter(a => a.lv === 'sell').length} sell alerts</span>` : ''}${hv.filter(x => (x.plPct || 0) < -3).length ? ` · <span class="or">${hv.filter(x => (x.plPct || 0) < -3).length} Recovery mein</span>` : ''}</div>
-    ${alerts.slice(0, 2).map(a => `<div class="small" style="margin-top:6px"><span class="tag ${a.lv === 'sell' ? 't-sell' : 't-warn'}">${a.lv === 'sell' ? 'SELL' : '!'}</span> ${esc(a.t)}</div>`).join('')}`)
-    : dashCard('#/holdings', '💼', 'Meri Portfolio', '<div class="small sub">Abhi koi holding nahi. Yahan tap karke add karein, ya Settings mein login/backup se laayen.</div>', 'Add ›');
-  // signals
+  const sells = alerts.filter(a => a.lv === 'sell').length, rec = hv.filter(x => (x.plPct || 0) < -3).length;
+  const pf = dashCard('#/holdings', '💼', 'Meri Portfolio', S.holdings.length ? `<div class="sb"><div><div class="h num" style="font-size:24px;color:#5FE0CC">Rs ${n0(val)}</div><div class="tiny mut">${S.holdings.length} shares</div></div>
+    <div style="text-align:right"><div>Aaj <b class="${cls(tdy)}">${sgn(tdy, 0)}</b></div><div>Kul <b class="${cls(val - cost)}">${sgn(val - cost, 0)}</b> <span class="tiny ${cls(val - cost)}">(${cost ? sgn((val - cost) / cost * 100, 1) : 0}%)</span></div></div></div>
+    ${sells || rec ? `<div class="small" style="margin-top:8px">${sells ? `<span class="tag t-sell">${sells} SELL alert</span> ` : ''}${rec ? `<span class="tag t-warn">${rec} Recovery mein</span>` : ''}</div>` : ''}` : '<div class="small sub">Abhi koi holding nahi. Tap karke add karein.</div>');
   const sig = S.d.signals || {}, sh = S.set.shariah_only;
-  const sw = (sig.swing || []).filter(t => !sh || U(t.sym)?.shariah).slice(-3).reverse(), mo = (sig.momentum || []).filter(t => t.date === today() && (!sh || U(t.sym)?.shariah)).slice(-3).reverse();
-  const sigRow = (t, k) => `<a href="#/stock/${t.sym}" style="display:block;margin-top:8px"><div class="sb small"><span><span class="tag ${k === 'm' ? 't-sell' : 't-buy'}">${k === 'm' ? '⚡ BUY' : 'BUY'}</span> <b>${t.sym}</b></span><span class="tiny mut">${k === 'm' ? 'High risk · 1–3 din' : 'T1 ~' + (t.eta1 || '?') + ' din'}</span></div><div class="tiny sub" style="margin-top:2px">Entry ${n2(t.entry_lo)}–${n2(t.entry_hi)} · SL <span class="dn">${n2(t.sl)}</span> · T1 <span class="up">${n2(t.tp1)}</span> · T2 <span class="up">${n2(t.tp2)}</span></div></a>`;
-  const sigs = dashCard('#/signals', '📈', 'Signals', (sw.length || mo.length) ? sw.map(t => sigRow(t, 's')).join('') + mo.map(t => sigRow(t, 'm')).join('') : `<div class="small sub">${sig.regime && !sig.regime.ok ? 'Market filter kamzor: naye swing signals ruke hue hain (hifazat).' : 'Abhi koi naya signal nahi. Robot har close aur har minute check karta hai.'}</div>`, `${(sig.swing || []).length + mo.length} ›`);
-  // opportunities
-  const os = (S.d.opportunities?.sectors || []).map(s => ({ ...s, items: s.items.filter(i => !sh || i.shariah) })).filter(s => s.items.length).slice(0, 3);
-  const opps = dashCard('#/opps', '🔥', 'Mauqe (Opportunities)', os.length ? os.map(s => `<div class="sb small" style="margin-top:6px"><span><b>${esc(s.name)}</b> <span class="tiny mut">${s.items.length} mauqe</span></span><span class="tiny">${s.items.slice(0, 3).map(i => `<b>${i.sym}</b>`).join(' · ')}</span></div>`).join('') : '<div class="small sub">Robot ki agli closing run ke baad.</div>');
-  // events
+  const sw = (sig.swing || []).filter(t => !sh || U(t.sym)?.shariah).slice(-2).reverse(), mo = (sig.momentum || []).filter(t => t.date === today() && (!sh || U(t.sym)?.shariah)).slice(-2).reverse();
+  const opp = (S.d.opportunities?.sectors || []).flatMap(x => x.items.map(i => ({ ...i, sector: x.name }))).filter(i => !sh || i.shariah).slice(0, 3);
+  const line = (sym, tag, cls_, sub) => `<a href="#/stock/${sym}" class="sb" style="padding:7px 0;border-top:1px solid var(--line)"><span><span class="tag ${cls_}">${tag}</span> <b>${sym}</b></span><span class="tiny sub">${sub}</span></a>`;
+  const sm = dashCard('#/opps', '🔥', 'Aaj ke signals aur mauqe', (sw.length + mo.length + opp.length) ?
+    sw.map(t => line(t.sym, 'BUY', 't-buy', `Entry ${n2(t.entry_lo)}–${n2(t.entry_hi)} · SL ${n2(t.sl)} · T1 ${n2(t.tp1)}`)).join('') +
+    mo.map(t => line(t.sym, '⚡ BUY', 't-sell', `High risk · SL ${n2(t.sl)} · T1 ${n2(t.tp1)}`)).join('') +
+    opp.map(i => line(i.sym, (i.tags[0] || 'mauqa'), 't-info', `${esc(i.sector)} · ${esc(i.plan?.eta || '')}`)).join('') : '<div class="small sub">Abhi koi naya signal ya mauqa nahi.</div>');
   const ev = upcomingEvents();
-  const evs = dashCard('#/events', '🗓', 'Aane wale events', ev.length ? `<div class="list">${ev.slice(0, 5).map(evRow).join('')}</div>` : '<div class="small sub">Abhi koi aane wala event nahi.</div>', `${ev.length} ›`);
-  // market mini
-  const k = indexVal('KSE100') || {}, fg = S.d.sentiment, fl = S.d.flows;
-  const mkt = dashCard('#/market', '📊', 'Market', `<div class="grid3"><div class="stat"><div class="l">KSE-100</div><div class="v num">${k.value ? n0(k.value) : '–'}</div><div class="tiny ${cls(k.ch)}">${k.pct != null ? sgn(k.pct) + '%' : ''}</div></div>
-    <div class="stat"><div class="l">Fear & Greed</div><div class="v ${fg ? zoneCls(fg.zone) : ''}">${fg ? n0(fg.score) : '–'}</div><div class="tiny mut">${fg ? esc(fg.zone) : ''}</div></div>
-    <div class="stat"><div class="l">Foreign</div><div class="v ${cls(fl?.today_by_client?.Foreign)}">${fl?.today_by_client ? sgn(fl.today_by_client.Foreign, 1) : '–'}</div><div class="tiny mut">cr · ${esc((fl?.date || '').slice(5))}</div></div></div>`);
-  const quick = ['Meri holdings ka haal batao', 'Aaj kaunsa share dekhun?', 'Kal market ka kya imkaan hai?', 'Kis holding mein average karun?'];
-  return `<div class="col">
-  ${login}
-  <div class="card ai"><div class="sb"><div class="lbl">✦ PHOENIX AI ASSISTANT</div><a class="small or" href="#/chat">Chat ›</a></div>
-   <div class="txt" id="mktAI">${esc(S.ai.mkt || sum?.text || 'Robot ki report ka intezar.')}</div>
-   <form id="qf" class="row" style="margin-top:10px"><input id="qa" placeholder="Kuch bhi poochein…" aria-label="Phoenix se poochein" autocomplete="off" style="flex:1;min-height:42px;border-radius:12px;border:1px solid var(--aib);background:#0F0C0A;color:var(--tx);padding:0 12px"><button class="btn" aria-label="Poocho" style="width:46px;padding:0">${svg('send', 18, '#1A0E04')}</button></form>
-   <div class="hs" style="margin-top:8px">${quick.map(q => `<button class="chip" data-act="askAI" data-q="${esc(q)}">${esc(q)}</button>`).join('')}<button class="chip" data-act="analyseMarket">✦ Market analyse karo</button></div></div>
-  ${pf}${sigs}${opps}${evs}
-  ${impactBlock(2)}
-  ${mkt}
-  <div class="tiles">${[['#/night', '🌙', 'Night Desk', 'Kal ka plan'], ['#/dividends', '💰', 'Dividends', 'Ex-dates'], ['#/flow', '🏦', 'Smart Money', 'FIPI/LIPI'], ['#/recovery', '🩺', 'Recovery', 'Loss ka hal'], ['#/journal', '📒', 'Journal', 'Trades record'], ['#/report', '📋', 'Signal report', 'Sahi/ghalat']].map(([h, i, t, s]) => `<a class="tile" href="${h}"><span class="ti">${i}</span><span class="tt">${t}</span><span class="ts">${s}</span></a>`).join('')}</div>
-  ${news.length ? `${sectionHead(svg('chat', 18), 'Latest Business News', '#/impact')}<div class="hs">${news.map(n => `<a class="news" href="${esc(n.link)}" target="_blank" rel="noopener"><div class="row tiny" style="gap:6px">${(n.symbols || []).filter(s => s !== 'PSX').slice(0, 2).map(s => `<span class="pill">${s} <span class="${cls(dayPct(s))}">${dayPct(s) != null ? sgn(dayPct(s)) + '%' : ''}</span></span>`).join('')}${(n.sectors || []).slice(0, 1).map(s => `<span class="pill">${esc(s)}</span>`).join('')}</div><div class="tt">${esc(n.title)}</div><div class="sb tiny mut"><span>${esc(n.src)} · ${ago(n.t)}</span><span class="b ${n.dir === 'up' ? 'up' : n.dir === 'down' ? 'dn' : 'mut'}">${n.dir === 'up' ? '⬆ asar' : n.dir === 'down' ? '⬇ asar' : ''}</span></div></a>`).join('')}</div>` : ''}
-  ${annBlock(6)}
-  ${S.watch.length ? `${sectionHead('⭐', 'Watchlist', '#/stocks?w')}<div class="card" style="padding:0;overflow:hidden">${S.watch.slice(0, 6).map(stkRow).join('')}</div>` : ''}
-  ${sectionHead('🔔', 'Live alerts')}${(S.d.alerts || []).slice(0, 5).map(alertRow).join('') || '<div class="card empty">Abhi koi alert nahi.</div>'}
-  </div>`;
+  const evs = dashCard('#/events', '🗓', 'Aane wale events', ev.length ? `<div class="list">${ev.slice(0, 4).map(evRow).join('')}</div>` : '<div class="small sub">Abhi koi aane wala event nahi.</div>', `${ev.length} ›`);
+  const im = S.d.impact, mi = myImpact();
+  const imp = im ? dashCard('#/impact', '📰', 'Khabron ka asar', `<div class="small sub" style="line-height:1.5;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line">${esc(md(im.summary?.text || ''))}</div>
+    ${mi.length ? `<div style="margin-top:8px">${mi.slice(0, 3).map(x => `<div class="small">${arrowOf(x.d)} <b>${x.s}</b> <span class="sub">${esc(x.why)}</span></div>`).join('')}</div>` : ''}`) : '';
+  const k = indexVal('KSE100') || {}, fg = S.d.sentiment;
+  return `<div class="col">${login}
+  <div class="card ai"><div class="sb"><div class="lbl">✦ PHOENIX AI</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseMarket">Analyse ›</button></div>
+   <div class="txt" id="mktAI" style="display:-webkit-box;-webkit-line-clamp:${S.ai.mkt ? 40 : 6};-webkit-box-orient:vertical;overflow:hidden">${esc(md(S.ai.mkt || sum?.text || 'Robot ki report ka intezar.'))}</div>
+   <form id="qf" class="row" style="margin-top:10px"><input id="qa" placeholder="Kuch bhi poochein…" aria-label="Phoenix se poochein" autocomplete="off" style="flex:1;min-height:44px;border-radius:12px;border:1px solid var(--aib);background:#0F0C0A;color:var(--tx);padding:0 12px"><button class="btn" aria-label="Poocho" style="width:48px;padding:0">${svg('send', 18, '#1A0E04')}</button></form></div>
+  ${pf}${sm}${evs}${imp}
+  <a class="card sb" href="#/market"><span><b>KSE-100</b> <span class="num">${k.value ? n0(k.value) : '–'}</span> <span class="${cls(k.ch)}">${k.pct != null ? sgn(k.pct) + '%' : ''}</span></span><span class="small">${fg ? `Mood <b class="${zoneCls(fg.zone)}">${esc(zoneUr(fg.zone))}</b>` : ''} <span class="teal">›</span></span></a>
+  <a class="btn ghost" href="#/more" style="display:flex;align-items:center;justify-content:center;gap:8px;white-space:normal;text-align:center;padding:10px 14px">${svg('menu', 18)} Baqi features (Recovery, Journal, Night Desk…)</a></div>`;
 }
 function vMarket() {
   const k = indexVal('KSE100') || {}, md = moversData(), tab = S.ui.mvTab || 'active';
@@ -531,6 +520,7 @@ function vMarket() {
   const secRows = [...secs.slice(0, 5), ...secs.slice(-5).reverse()];
   const mx = Math.max(...secRows.map(s => Math.abs(s.pct)), 1);
   return `<div class="col">
+  <a class="srch" href="#/stocks" data-act="focusSearch"><span class="mut">${svg('scr', 18)}</span><span class="mut">Koi bhi share dhoondein / saare stocks ki list</span></a>
   <div class="card"><div class="sb"><div class="small mut">KSE 100 Index</div><a class="small teal" href="#/stock/KSE100" style="display:none">Details ›</a></div>
    <div class="row" style="gap:10px;align-items:baseline;flex-wrap:wrap"><span class="h num" style="font-size:30px">${k.value ? n2(k.value) : '–'}</span><span class="b ${cls(k.ch)}">${k.ch != null ? `${sgn(k.ch)} (${sgn(k.pct)}%)` : ''}</span></div>
    <div class="small mut">${k.hi ? `Day's range ${n2(k.lo)} – ${n2(k.hi)} · ` : ''}Prev ${n2(k.prev)}</div>
@@ -839,7 +829,7 @@ function vRecovery() {
     ${r.verdict === 'avg' || r.verdict === 'hold' ? `<div class="plan tiny sub" style="line-height:1.6">🧮 ${bud}${best ? '<br>⭐ ' + best : ''}<br>Doosri kist tab jab price ${n2(x.u.snap?.sma20)} (20-din avg) ke upar band ho.</div>` : ''}
     ${r.peers.length ? `<div class="tiny sub">🔁 Switch ke liye isi sector mein behtar: ${r.peers.map(([s, v]) => `<a href="#/stock/${s}" class="b" style="color:var(--or2)">${s}</a> (score ${v.score.total})`).join(', ')}</div>` : ''}
     <div class="tiny mut">🎯 Bechne ki jagahein: breakeven ${n2(h.avg)} · resistance ${n2(x.u.snap?.resistance)} · fair value ${n2(x.u.fv?.fv)}. In par alert aayega.</div></div>`; }).join('') || '<div class="card empty">Koi share 3% se zyada loss mein nahi. 👍</div>'}
-  <button class="btn ghost" data-act="aiRecovery">✦ AI se poora recovery plan</button><div class="card ai" id="recAI" style="${S.ai.rec ? '' : 'display:none'}"><div class="lbl">✦ AI RECOVERY PLAN</div><div class="txt">${esc(S.ai.rec || '')}</div></div></div>`;
+  <button class="btn ghost" data-act="aiRecovery">✦ AI se poora recovery plan</button><div class="card ai" id="recAI" style="${S.ai.rec ? '' : 'display:none'}"><div class="lbl">✦ AI RECOVERY PLAN</div><div class="txt">${esc(md(S.ai.rec || ''))}</div></div></div>`;
 }
 
 function vPlan() {
@@ -904,7 +894,7 @@ function vStock(sym) {
   ${nums}${divs}${stockImpact(sym)}${timeline(sym, c)}
   ${peers.length ? `<div class="card"><div class="b small">Sector ke doosre shares</div><div class="tscroll"><table class="t" style="margin-top:6px"><tr><th>Share</th><th>Price</th><th>P/E</th><th>Div%</th><th>Score</th></tr>${peers.map(([s, v]) => `<tr><td><a href="#/stock/${s}" class="b">${s}</a></td><td>${n2(price(s) || v.price)}</td><td>${n2(v.pe, 1)}</td><td>${n2(v.dy, 1)}</td><td>${v.score?.total ?? '–'}</td></tr>`).join('')}</table></div></div>` : ''}
   ${fv.methods ? `<div class="card small sub">Fair value ke tareeqe: ${fv.methods.map(m => `${esc(m.name)} ${n2(m.value)}`).join(' · ')}</div>` : ''}
-  <div class="card ai"><div class="sb"><div class="lbl">✦ AI analysis</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseStock" data-s="${sym}">Analyse</button></div><div class="txt" id="stockAI">${esc(S.ai['s:' + sym] || ruleText(sym))}</div></div>
+  <div class="card ai"><div class="sb"><div class="lbl">✦ AI analysis</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="analyseStock" data-s="${sym}">Analyse</button></div><div class="txt" id="stockAI">${esc(md(S.ai['s:' + sym] || ruleText(sym)))}</div></div>
   <button class="btn ghost" data-act="addFromStock" data-s="${sym}">+ Holdings mein daalo</button></div>`;
 }
 function timeline(sym, c) {
@@ -1054,15 +1044,15 @@ function vNight() {
   const chk = p.checked ? `<div class="tiny ${p.checked.hit ? 'up' : 'dn'}" style="margin-top:6px">Natija: market ${p.checked.actual} (${sgn(p.checked.pct)}%) · plan ${p.checked.hit ? 'sahi' : 'ghalat'} nikla</div>` : '';
   const acc = S.d.signals?.stats?.plan;
   return `${backHeader('🌙 Night Desk', '')}<div class="col">
-  <div class="card ai"><div class="sb"><div class="lbl">KAL KA PLAN ${p.for ? '· ' + p.for : ''}</div><span class="tiny mut">${ago(p.t)}</span></div>${scBar}<div class="txt" style="margin-top:8px">${esc(p.text || 'Plan raat ~8:30 ke baad banta hai.')}</div>${chk}${acc?.n ? `<div class="tiny mut" style="margin-top:6px">Plan accuracy: ${acc.win}% (${acc.n} din)</div>` : ''}</div>
+  <div class="card ai"><div class="sb"><div class="lbl">KAL KA PLAN ${p.for ? '· ' + p.for : ''}</div><span class="tiny mut">${ago(p.t)}</span></div>${scBar}<div class="txt" style="margin-top:8px">${esc(md(p.text || 'Plan raat ~8:30 ke baad banta hai.'))}</div>${chk}${acc?.n ? `<div class="tiny mut" style="margin-top:6px">Plan accuracy: ${acc.win}% (${acc.n} din)</div>` : ''}</div>
   ${p.hot ? `<div class="grid2"><div class="card"><div class="tiny mut">Dauray ga (imkaan)</div><div class="b small up" style="margin-top:4px">${p.hot.map(esc).join(', ')}</div></div><div class="card"><div class="tiny mut">Kamzor</div><div class="b small dn" style="margin-top:4px">${(p.cold || []).map(esc).join(', ')}</div></div></div>` : ''}
   ${(p.watch || []).length ? `<div class="card"><div class="b small">Watchlist</div><div class="list" style="margin-top:4px">${p.watch.map(w => `<a class="li" href="#/stock/${w.sym}"><div><div class="b">${w.sym}</div><div class="tiny mut">${esc(w.why)}</div></div><div class="tiny" style="text-align:right">Entry ${esc(w.entry)}<br><span class="dn">SL ${n2(w.sl)}</span></div></a>`).join('')}</div></div>` : ''}
-  ${r.premarket ? `<div class="card ai"><div class="lbl">☀️ PRE-MARKET · ${ago(r.premarket.t)}</div><div class="txt">${esc(r.premarket.text)}</div></div>` : ''}
-  ${r.closing ? `<div class="card ai"><div class="lbl">📊 CLOSING REPORT · ${r.closing.date}</div><div class="txt">${esc(r.closing.text)}</div></div>` : ''}
-  ${(r.night || []).slice(0, 2).map(x => `<div class="card ai"><div class="lbl">📰 NEWS KA ASAR · ${ago(x.t)}</div><div class="txt">${esc(x.text)}</div></div>`).join('')}
+  ${r.premarket ? `<div class="card ai"><div class="lbl">☀️ PRE-MARKET · ${ago(r.premarket.t)}</div><div class="txt">${esc(md(r.premarket.text))}</div></div>` : ''}
+  ${r.closing ? `<div class="card ai"><div class="lbl">📊 CLOSING REPORT · ${r.closing.date}</div><div class="txt">${esc(md(r.closing.text))}</div></div>` : ''}
+  ${(r.night || []).slice(0, 2).map(x => `<div class="card ai"><div class="lbl">📰 NEWS KA ASAR · ${ago(x.t)}</div><div class="txt">${esc(md(x.text))}</div></div>`).join('')}
   <div class="h" style="font-size:16px">Taaza news</div>
   <div class="card list" style="padding:4px 14px">${news.map(x => `<a class="li" href="${esc(x.link)}" target="_blank" rel="noopener"><div style="min-width:0"><div class="small" style="line-height:1.4">${esc(x.title)}</div><div class="tiny mut" style="margin-top:3px">${esc(x.src)} · ${ago(x.t)}${x.sectors?.length ? ' · ' + x.sectors.map(esc).join(', ') : ''}${x.symbols?.length ? ' · ' + x.symbols.join(', ') : ''}</div></div><span class="b ${x.dir === 'up' ? 'up' : x.dir === 'down' ? 'dn' : 'mut'}">${x.dir === 'up' ? '⬆' : x.dir === 'down' ? '⬇' : '•'}</span></a>`).join('') || '<div class="empty">News ka intezar.</div>'}</div>
-  ${r.weekly ? `<div class="card ai"><div class="lbl">🗓️ HAFTE KA REVIEW</div><div class="txt">${esc(r.weekly.text)}</div></div>` : ''}</div>`;
+  ${r.weekly ? `<div class="card ai"><div class="lbl">🗓️ HAFTE KA REVIEW</div><div class="txt">${esc(md(r.weekly.text))}</div></div>` : ''}</div>`;
 }
 
 function vReport() {
@@ -1099,7 +1089,7 @@ function vSettings() {
   <label class="field">Dividend tax %<input id="s_wht" type="number" step="0.5" value="${s.wht}"></label><label class="field">Recovery budget (Rs)<input id="s_bud" type="number" step="5000" value="${s.avg_budget}"></label>
   <label class="field">Ek share max %<input id="s_ms" type="number" value="${s.max_stock}"></label><label class="field">Ek sector max %<input id="s_mx" type="number" value="${s.max_sector}"></label></div>
   <label class="field">Cash balance broker mein (Rs, Net worth ke liye)<input id="s_cash" type="number" step="100" value="${s.cash || 0}"></label></div>
-  <label class="switch"><span>Stocks list mein Bid/Ask aur Lock limits dikhao</span><input type="checkbox" id="s_det" ${s.details !== false ? 'checked' : ''}></label>
+  <label class="switch"><span>Stocks list mein Bid/Ask aur Lock limits dikhao</span><input type="checkbox" id="s_det" ${s.details2 ? 'checked' : ''}></label>
   <div><label class="switch"><span>Dividend par Zakat katti hai (CZ-50 jama nahi)</span><input type="checkbox" id="s_zak" ${s.zakat ? 'checked' : ''}></label></div>
   <div class="card col"><div class="b small">AI (Google Gemini)</div><label class="field">API key (sirf is device par)<input id="s_key" type="password" value="${esc(s.gemini_key)}" placeholder="AIza…" autocomplete="off"></label><label class="field">Model (khali = auto)<input id="s_model" value="${esc(s.gemini_model)}" placeholder="gemini-3.5-flash-lite"></label></div>
   <button class="btn" data-act="saveSettings">Settings save karo</button>
@@ -1121,19 +1111,150 @@ function exportCSV(w) {
 }
 
 // ---------------------------------------------------------------- router
-const ROUTES = { home: vHome, market: vMarket, opps: vOpps, signals: vOpps, holdings: vHoldings, portfolio: vHoldings, stocks: vStocks, plan: vPlan, recovery: vRecovery, journal: vJournal, flow: vFlow, fg: vFG, ann: vAnn, impact: vImpact, events: vEvents, screener: vScreener, dividends: vDividends, night: vNight, report: vReport, chat: vChat, settings: vSettings };
-const NAV = [['home', 'Home', 'home'], ['market', 'Market', 'mkt'], ['opps', 'Mauqe', 'fire'], ['holdings', 'Portfolio', 'hold'], ['stocks', 'Stocks', 'list']];
-const MAIN = new Set(['home', 'market', 'opps', 'signals', 'holdings', 'portfolio', 'stocks']);
+// ---------------------------------------------------------- dividend tab
+function divInfo(sym) {
+  const dv = S.d.dividends || {}, c = (dv.companies || {})[sym] || null, u = U(sym), q = Q(sym) || {};
+  const p = q.p ?? c?.price ?? u?.price ?? null;
+  const yr = c ? Object.entries(c.yearly_rs || {}).sort((a, b) => a[0] - b[0]) : [];
+  const now = Date.now(), cash = (c?.history || []).filter(r => r.kind === 'cash' && r.rs).map(r => ({ rs: r.rs, t: Date.parse(r.announced) })).filter(r => !isNaN(r.t));
+  const sumIn = (from, to) => cash.filter(r => now - r.t >= from * 864e5 && now - r.t < to * 864e5).reduce((a, r) => a + r.rs, 0);
+  const ttm = sumIn(0, 365), prev = sumIn(365, 730);
+  const lastYr = ttm || (yr.length ? yr[yr.length - 1][1] : null);
+  const eps = c?.eps != null && !isNaN(+c.eps) ? +c.eps : null;
+  const payout = eps && eps > 0 && lastYr ? lastYr / eps : null;
+  const growth = ttm && prev ? (ttm / prev - 1) * 100 : null;
+  const dy = p && lastYr ? lastYr / p * 100 : (c?.dy ?? u?.dy ?? null);
+  const epsG = (S.comp[sym]?.eps_growth) ?? null;
+  const years = yr.length;
+  return { c, u, q, p, yr, last5: yr, lastYr, eps, payout, growth, dy, epsG, years, ttm, prev };
+}
+function divScore(sym) {
+  const x = divInfo(sym); if (!x.c || !x.dy) return null;
+  let sc = Math.min(x.dy, 14) * 4 + Math.min(x.years, 3) * 8;
+  if (x.payout != null) sc += x.payout < 0.8 ? 10 : x.payout > 1 ? -15 : 0;
+  if (x.growth != null) sc += x.growth >= 0 ? 6 : -6;
+  if (x.dy > 16) sc -= 15;
+  if ((x.u?.snap?.trend) === 'down') sc -= 6;
+  return Math.round(sc);
+}
+function netRs(rs) { return rs * (1 - S.set.wht / 100) * (S.set.zakat ? 0.975 : 1); }
+function daysTo(d) { if (!d) return null; return Math.round((new Date(d + 'T00:00:00+05:00') - new Date(today() + 'T00:00:00+05:00')) / 864e5); }
+function divCard(r) {
+  const own = S.holdings.filter(h => h.symbol === r.sym).reduce((a, h) => a + h.qty, 0);
+  const p = Q(r.sym)?.p ?? r.price, n = daysTo(r.last_buy);
+  const cash = r.kind === 'cash' && r.rs;
+  return `<div class="card" data-go="#/div/${r.sym}" role="link" tabindex="0" style="cursor:pointer">
+  <div class="sb"><div class="row" style="gap:10px">${avatar(r.sym, 1)}<div><div class="b" style="font-size:17px">${r.sym}${U(r.sym)?.shariah ? ' <span class="tiny up">☪</span>' : ''}</div><div class="tiny mut">${esc(r.name || '')}</div></div></div>
+   <div style="text-align:right">${cash ? `<div class="h up" style="font-size:22px">Rs ${n2(r.rs)}</div><div class="tiny mut">${r.pct}% ${r.final ? 'final' : 'interim'}${r.face_guess ? ' · face Rs10 andaza' : ''}</div>` : `<div class="h yl" style="font-size:20px">${r.pct}% ${r.kind}</div>`}</div></div>
+  <div class="grid3" style="margin-top:10px"><div class="stat"><div class="l">Aakhri khareed</div><div class="v ${n != null && n <= 2 ? 'yl' : ''}">${esc(r.last_buy || '–')}</div></div><div class="stat"><div class="l">Ex-date</div><div class="v">${esc(r.ex_date || '–')}</div></div><div class="stat"><div class="l">Book closure</div><div class="v">${esc(r.bc_start || '–')}</div></div></div>
+  <div class="sb small" style="margin-top:10px"><span>${n != null ? (n < 0 ? '<span class="mut">Khareed ka waqt guzar gaya</span>' : `⏳ <b class="${n <= 2 ? 'yl' : ''}">${n === 0 ? 'Aaj aakhri din' : n + ' din baqi'}</b>`) : ''}</span>
+   <span>${cash && p ? `Price ${n2(p)} · yield <b class="up">${n2(r.rs / p * 100, 1)}%</b>` : ''}</span></div>
+  ${cash ? `<div class="tiny sub" style="margin-top:4px">Tax${S.set.zakat ? ' + zakat' : ''} ke baad ~Rs ${n2(netRs(r.rs))}/share${own ? ` · <b class="up">Aap ko ~Rs ${n0(netRs(r.rs) * own)}</b>` : ''} · Paisa ~book closure ke 2–3 hafte baad</div>` : ''}
+  <div class="small teal b" style="margin-top:8px">Poora analysis ›</div></div>`;
+}
+function vDiv() {
+  const d = S.d.dividends || {}, tab = S.ui.divTab || 'upcoming', sh = S.set.shariah_only, t0 = today();
+  const tabs = [['upcoming', 'Aane wale'], ['best', 'Behtareen'], ['mine', 'Meri income'], ['cal', 'Calendar']];
+  const filt = a => a.filter(r => !sh || U(r.sym)?.shariah);
+  let body = '';
+  if (tab === 'upcoming') {
+    const up = filt((d.upcoming || []).filter(r => !r.last_buy || r.last_buy >= t0));
+    const done = filt((d.upcoming || []).filter(r => r.last_buy && r.last_buy < t0));
+    body = (up.map(divCard).join('') || '<div class="card empty">Abhi koi aane wala dividend nahi. Naya announce hote hi yahan aa jayega aur alert bhi aayega.</div>')
+      + (filt(d.actions || []).length ? `<div class="h" style="font-size:16px">Bonus / Right shares</div>${filt(d.actions).map(r => `<a class="card small" href="#/div/${r.sym}"><b>${r.sym}</b> · ${r.pct}% ${r.kind} · aakhri khareed ${esc(r.last_buy || '-')} · book closure ${esc(r.bc_start || '-')}</a>`).join('')}` : '')
+      + (done.length ? `<div class="tiny mut">Khareed ka waqt guzar gaya (book closure baqi): ${done.map(r => r.sym).join(', ')}</div>` : '');
+  } else if (tab === 'best') {
+    const rows = Object.keys(d.companies || {}).filter(s => !sh || U(s)?.shariah).map(s => ({ s, sc: divScore(s), x: divInfo(s) })).filter(r => r.sc != null).sort((a, b) => b.sc - a.sc).slice(0, 40);
+    body = `<div class="card small sub" style="line-height:1.5">Ranking: yield, pichle 5 saal mein kitni dafa diya, munafe ke muqable dividend (payout), barhotri, aur trend. Bohot zyada yield (16%+) ko "trap" ka khatra maan kar number kam kiya jata hai.</div>
+    <div class="card list" style="padding:2px 14px">${rows.map((r, i) => `<a class="li" href="#/div/${r.s}"><div class="row" style="gap:10px"><span class="mut b" style="width:20px">${i + 1}</span>${avatar(r.s, 1)}<div><div class="b">${r.s} ${r.x.dy > 16 ? '<span class="tag t-warn">trap?</span>' : ''}</div><div class="tiny mut">${esc(r.x.c.pattern || '?')} · ${r.x.years} saal ka record · ${r.x.payout != null ? 'payout ' + n0(r.x.payout * 100) + '%' : ''}</div></div></div><div style="text-align:right"><div class="b up">${n2(r.x.dy, 1)}%</div><div class="tiny mut">Rs ${n2(r.x.lastYr)}/saal</div></div></a>`).join('') || '<div class="empty">Data aa raha hai (robot company pages parh raha hai).</div>'}</div>`;
+  } else if (tab === 'mine') {
+    let year = 0; const rows = S.holdings.map(h => { const x = divInfo(h.symbol); if (!x.lastYr) return null; year += netRs(x.lastYr) * h.qty; return { h, x }; }).filter(Boolean);
+    body = `<div class="card"><div class="tiny mut">SAALANA DIVIDEND INCOME (andaza, tax ke baad)</div><div class="h up" style="font-size:28px">Rs ${n0(year)}</div><div class="tiny mut">Har mahine ~Rs ${n0(year / 12)} · tax ${S.set.wht}%${S.set.zakat ? ' + zakat 2.5%' : ''}</div></div>
+    <div class="card list" style="padding:2px 14px">${rows.map(r => `<a class="li" href="#/div/${r.h.symbol}"><div><div class="b">${r.h.symbol}</div><div class="tiny mut">${esc(r.x.c.pattern || '?')} · pichle saal Rs ${n2(r.x.lastYr)}/share${r.x.c.next_est ? ' · agla ~' + r.x.c.next_est.month : ''}</div></div><div class="b up">Rs ${n0(netRs(r.x.lastYr) * r.h.qty)}</div></a>`).join('') || '<div class="empty">Aap ki holdings ka dividend data abhi nahi mila.</div>'}</div>`;
+  } else {
+    const ev = []; Object.entries(d.companies || {}).forEach(([s, c]) => { if (sh && !U(s)?.shariah) return; if (c.next_est) ev.push({ m: c.next_est.month, s, rs: c.next_est.rs, est: 1 }); });
+    filt(d.upcoming || []).forEach(r => r.bc_start && ev.push({ m: r.bc_start.slice(0, 7), s: r.sym, rs: r.rs }));
+    const by = {}; ev.forEach(e => (by[e.m] = by[e.m] || []).push(e));
+    body = Object.keys(by).sort().filter(m => m >= t0.slice(0, 7)).slice(0, 12).map(m => `<div class="card"><div class="b small">${new Date(m + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</div><div class="chips" style="margin-top:6px">${by[m].map(e => `<a class="pill" href="#/div/${e.s}">${e.s} ${e.rs ? 'Rs ' + n2(e.rs) : ''}${e.est ? ' ~' : ''}</a>`).join('')}</div></div>`).join('') || '<div class="card empty">Data aa raha hai.</div>';
+    body += '<div class="tiny mut">~ = pichle saal ke pattern se andaza</div>';
+  }
+  return `<div class="col"><div class="sb"><h1>💰 Dividend</h1><span class="tiny mut">${d.t ? ago(d.t) + ' pehle' : ''}</span></div>
+  <div class="ul">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="divtab" data-v="${k}">${l}</button>`).join('')}</div>${body}
+  <div class="tiny mut" style="line-height:1.5">Ex-date se ek din pehle tak khareedne par hi dividend milta hai (aakhri khareed). Ex-date par price aksar dividend jitni gir jati hai.</div></div>`;
+}
+function vDivStock(sym) {
+  const x = divInfo(sym), dv = S.d.dividends || {}, rows = [...(dv.upcoming || []), ...(dv.actions || [])].filter(r => r.sym === sym);
+  if (S.comp[sym] === undefined) comp(sym).then(() => location.hash === `#/div/${sym}` && render());
+  if (S.hist[sym] === undefined) hist(sym).then(() => location.hash === `#/div/${sym}` && render());
+  const up = rows.find(r => r.kind === 'cash' && r.rs), sn = x.u?.snap || {}, fv = x.u?.fv || {};
+  const p = x.p, n = 100 * Math.max(1, Math.round((S.set.avg_budget || 100000) / (p || 1) / 100));
+  const qty = p ? Math.floor((S.set.avg_budget || 100000) / p) : 0;
+  // past ex-date behaviour from price history
+  let exHist = [];
+  const h = S.hist[sym];
+  if (h && x.c) (x.c.history || []).filter(r => r.ex_date && r.kind === 'cash').slice(0, 5).forEach(r => {
+    const i = h.d.findIndex(d => d >= r.ex_date); if (i < 1) return;
+    const before = h.c[i - 1], at = h.c[i], j = Math.min(h.c.length - 1, i + 10), after = h.c[j];
+    exHist.push({ ex: r.ex_date, rs: r.rs, drop: (at / before - 1) * 100, rec: (after / before - 1) * 100 });
+  });
+  const entryLo = Math.max(sn.support || 0, p ? p * 0.96 : 0), entryHi = p;
+  const checks = [
+    ['Dividend lagataar', x.years ? x.years >= 2 : null, x.years ? `PSX record ke ${x.years} saal mein har saal diya` : 'record nahi'],
+    ['Munafe se zyada nahi', x.payout != null ? x.payout <= 0.9 : null, x.payout != null ? `kamai ka ${n0(x.payout * 100)}% dividend mein` : 'EPS data nahi'],
+    ['Dividend barh raha', x.growth != null ? x.growth >= 0 : null, x.growth != null ? `pichle 12 mahine Rs ${n2(x.ttm)} vs us se pehle Rs ${n2(x.prev)} (${sgn(x.growth, 0)}%)` : '–'],
+    ['Company ki kamai', x.epsG != null ? x.epsG >= 0 : null, x.epsG != null ? `EPS ${sgn(x.epsG, 0)}%` : '–'],
+    ['Trap nahi', x.dy != null ? x.dy <= 16 : null, x.dy != null ? `yield ${n2(x.dy, 1)}%` : '–'],
+    ['Price ka trend', sn.trend ? sn.trend !== 'down' : null, { up: 'upar', down: 'neeche', side: 'range mein' }[sn.trend] || '–'],
+  ];
+  const good = checks.filter(c => c[1] === true).length, bad = checks.filter(c => c[1] === false).length;
+  const verdict = good >= 4 && bad <= 1 ? ['v-avg', 'ACHHA DIVIDEND SHARE: rakhne ke liye munasib'] : bad >= 3 ? ['v-cut', 'EHTIYAT: dividend chalte rehne par shak'] : ['v-hold', 'THEEK: shartein milijuli'];
+  const cap = up && qty ? (() => { const net = netRs(up.rs) * qty, cost = qty * p, drop = qty * up.rs; return { net, cost, drop, res: net - drop }; })() : null;
+  return `${backHeader(`💰 ${sym}`, esc(x.u?.name || SYMINFO(sym)?.[0] || ''))}<div class="col">
+  <div class="card"><div class="sb"><div><div class="tiny mut">PRICE</div><div class="h num" style="font-size:26px">${px(sym, p)}</div><div class="small ${cls(x.q.ch)}">${x.q.pct != null ? sgn(x.q.pct) + '%' : ''}</div></div>
+   <div style="text-align:right"><div class="tiny mut">PICHLE 12 MAHINE</div><div class="h up" style="font-size:22px">${x.lastYr ? 'Rs ' + n2(x.lastYr) : '–'}</div><div class="small">yield <b class="up">${x.dy != null ? n2(x.dy, 1) + '%' : '–'}</b> · ${esc(x.c?.pattern || '?')}</div></div></div>
+   <div class="verdict ${verdict[0]}" style="margin-top:10px">${verdict[1]}</div></div>
+  ${up ? `<div class="card" style="border-color:#1F4A37"><div class="b">📅 Aane wala dividend</div>
+   <div class="grid2" style="margin-top:8px"><div class="stat"><div class="l">Dividend</div><div class="v up">Rs ${n2(up.rs)} (${up.pct}%)</div></div><div class="stat"><div class="l">Tax ke baad</div><div class="v">Rs ${n2(netRs(up.rs))}</div></div>
+   <div class="stat"><div class="l">Aakhri khareed</div><div class="v yl">${esc(up.last_buy)} <span class="tiny">(${daysTo(up.last_buy)} din)</span></div></div><div class="stat"><div class="l">Ex-date</div><div class="v">${esc(up.ex_date)}</div></div>
+   <div class="stat"><div class="l">Book closure</div><div class="v">${esc(up.bc_start)} – ${esc(up.bc_end || '')}</div></div><div class="stat"><div class="l">Paisa kab</div><div class="v">~2–3 hafte baad</div></div></div></div>` :
+   rows.length ? `<div class="card small"><b>${rows.map(r => `${r.pct}% ${r.kind}`).join(', ')}</b> · aakhri khareed ${esc(rows[0].last_buy || '-')}</div>` : `<div class="card small sub">Abhi koi naya dividend announce nahi.${x.c?.next_est ? ` Pichle pattern se agla ~<b>${x.c.next_est.month}</b> mein, takreeban Rs ${n2(x.c.next_est.rs)}.` : ''}</div>`}
+  ${p ? `<div class="card"><div class="b">🎯 Entry plan</div><div class="small sub" style="line-height:1.6;margin-top:6px">
+   Behtar entry: <b>Rs ${n2(entryLo)} – ${n2(entryHi)}</b>${sn.support ? ` (support ${n2(sn.support)})` : ''}.${fv.fv ? ` Fair value andaza <b>${n2(fv.fv)}</b> (${fv.gap >= 0 ? fv.gap + '% sasta' : -fv.gap + '% mehnga'}).` : ''}
+   ${up ? `<br>Dividend lene ke liye <b>${esc(up.last_buy)}</b> tak khareedna zaroori. Ex-date par price ~Rs ${n2(up.rs)} gir sakti hai.` : ''}
+   ${sn.trend === 'down' ? '<br>⚠️ Trend neeche hai: kiston mein khareedein.' : ''}</div></div>` : ''}
+  ${cap ? `<div class="card"><div class="b">🧮 Ex-date ka hisaab (Rs ${n0(S.set.avg_budget || 100000)} ke ${n0(qty)} shares)</div>
+   <table class="t" style="margin-top:6px"><tr><td>Lagaya</td><td>Rs ${n0(cap.cost)}</td></tr><tr><td>Dividend (tax ke baad)</td><td class="up">+Rs ${n0(cap.net)}</td></tr><tr><td>Ex-date par andazan girawat</td><td class="dn">−Rs ${n0(cap.drop)}</td></tr><tr><td class="b">Sirf dividend le kar nikle to</td><td class="b ${cls(cap.res)}">${sgn(cap.res, 0)}</td></tr></table>
+   <div class="tiny mut" style="margin-top:6px;line-height:1.5">Tax ki wajah se "sirf dividend ke liye khareed kar bechna" aksar thora ghata deta hai. Faida tab hai jab share achha ho aur aap rakhein (price wapas aaye) aur har saal dividend milta rahe.</div></div>` : ''}
+  ${exHist.length ? `<div class="card"><div class="b">📉 Pichli dafa ex-date par kya hua</div><table class="t" style="margin-top:6px"><tr><th>Ex-date</th><th>Dividend</th><th>Us din</th><th>10 din baad</th></tr>${exHist.map(e => `<tr><td>${e.ex}</td><td>Rs ${n2(e.rs)}</td><td class="${cls(e.drop)}">${sgn(e.drop, 1)}%</td><td class="${cls(e.rec)}">${sgn(e.rec, 1)}%</td></tr>`).join('')}</table></div>` : ''}
+  <div class="card"><div class="b">🔍 Trap check</div><div class="col" style="gap:6px;margin-top:8px">${checks.map(([t, ok, d]) => `<div class="small">${ok === true ? '<b class="up">✓</b>' : ok === false ? '<b class="dn">✗</b>' : '<b class="mut">•</b>'} <b>${t}</b> <span class="sub">${esc(d)}</span></div>`).join('')}</div></div>
+  ${x.c ? `<div class="card"><div class="b">🗓 History</div>${x.yr.length ? `<div class="chips" style="margin-top:8px">${x.yr.slice(-6).map(([y, v]) => `<span class="pill">${y}: Rs ${n2(v)}</span>`).join('')}</div>` : ''}
+   <div class="list" style="margin-top:6px">${(x.c.history || []).slice(0, 8).map(r => `<div class="li" style="cursor:default"><div><div class="small b">${r.kind === 'cash' ? 'Rs ' + n2(r.rs) + ' / share' : r.pct + '% ' + r.kind}</div><div class="tiny mut">${esc(r.period || '')} · ex-date ${esc(r.ex_date || '–')}</div></div><span class="tiny">${r.pct}%${r.final ? ' F' : ''}</span></div>`).join('')}</div></div>` : ''}
+  <div class="card ai"><div class="sb"><div class="lbl">✦ AI DIVIDEND ANALYSIS</div><button class="btn sm ghost" style="background:transparent;border-color:var(--aib);color:var(--or2)" data-act="aiDiv" data-s="${sym}">Analyse</button></div><div class="txt" id="divAI">${esc(md(S.ai['d:' + sym] || 'Analyse dabayen: AI dividend ki mazbooti, entry aur hold/sell ka mashwara dega.'))}</div></div>
+  <a class="btn ghost" href="#/stock/${sym}" style="display:flex;align-items:center;justify-content:center">Share ki poori tafseel ›</a></div>`;
+}
+// ---------------------------------------------------------- more menu
+function vMore() {
+  const items = [['#/dividends', '💰', 'Dividend', 'Ex-dates, analysis'], ['#/recovery', '🩺', 'Recovery Desk', 'Loss ka hal'], ['#/journal', '📒', 'Journal', 'Band trades'],
+    ['#/plan', '🧭', 'Investment plan', 'Rebalance'], ['#/night', '🌙', 'Night Desk', 'Kal ka plan, reports'], ['#/impact', '📰', 'Impact Desk', 'Khabron ka asar'],
+    ['#/flow', '🏦', 'Smart Money', 'FIPI / LIPI'], ['#/fg', '🧭', 'Fear & Greed', 'Market ka mood'], ['#/events', '🗓', 'Aane wale events', 'Dividends, meetings'],
+    ['#/ann', '📣', 'Announcements', 'Company notices'], ['#/stocks', '📋', 'Saare stocks', 'Market watch'], ['#/screener', '🔎', 'Screener', 'Filters'],
+    ['#/report', '📋', 'Signal report', 'Sahi / ghalat'], ['#/chat', '✦', 'Phoenix AI', 'Sawal poochein'], ['#/settings', '⚙️', 'Settings', 'Login, alerts, backup']];
+  return `${backHeader('☰ Aur')}<div class="grid2">${items.map(([h, i, t, s]) => `<a class="tile" href="${h}" style="min-height:84px"><span class="ti">${i}</span><span class="tt" style="font-size:14px">${t}</span><span class="ts">${s}</span></a>`).join('')}</div>`;
+}
+
+const ROUTES = { home: vHome, div: vDiv, more: vMore, market: vMarket, opps: vOpps, signals: vOpps, holdings: vHoldings, portfolio: vHoldings, stocks: vStocks, plan: vPlan, recovery: vRecovery, journal: vJournal, flow: vFlow, fg: vFG, ann: vAnn, impact: vImpact, events: vEvents, screener: vScreener, dividends: vDiv, night: vNight, report: vReport, chat: vChat, settings: vSettings };
+const NAV = [['home', 'Home', 'home'], ['div', 'Dividend', 'coin'], ['opps', 'Mauqe', 'fire'], ['holdings', 'Portfolio', 'hold'], ['market', 'Market', 'mkt']];
+const MAIN = new Set(['home', 'market', 'opps', 'signals', 'holdings', 'portfolio', 'stocks', 'div', 'dividends']);
 
 
 function render() {
   const [path, qs] = location.hash.split('?'); const [, r = 'home', arg] = path.split('/');
   if (r === 'stocks' && qs) { const p = new URLSearchParams(qs); if (p.has('w')) S.ui.st = { ...S.ui.st, idx: 'watch' }; if (p.get('s')) S.ui.st = { ...S.ui.st, sort: p.get('s') }; history.replaceState(history.state, '', '#/stocks'); }
   if (r === 'signals' && !S.ui.oppTab) S.ui.oppTab = 'swing';
-  const view = r === 'stock' ? vStock(decodeURIComponent(arg || '').toUpperCase()) : (ROUTES[r] || vHome)();
-  const active = r === 'stock' ? 'stocks' : ['plan', 'recovery', 'journal', 'portfolio'].includes(r) ? 'holdings' : ['flow', 'fg', 'screener'].includes(r) ? 'market' : r === 'signals' ? 'opps' : ['dividends', 'night', 'report', 'chat', 'settings', 'ann', 'impact', 'events'].includes(r) ? 'home' : r;
+  const view = r === 'stock' ? vStock(decodeURIComponent(arg || '').toUpperCase()) : (r === 'div' && arg) ? vDivStock(decodeURIComponent(arg).toUpperCase()) : (ROUTES[r] || vHome)();
+  const active = ['stock', 'stocks', 'flow', 'fg', 'screener'].includes(r) ? 'market' : ['plan', 'recovery', 'journal', 'portfolio'].includes(r) ? 'holdings' : r === 'signals' ? 'opps' : r === 'dividends' ? 'div' : ['night', 'report', 'chat', 'settings', 'ann', 'impact', 'events', 'more'].includes(r) ? 'home' : r;
   const y = window.scrollY;
-  $('#app').innerHTML = (MAIN.has(r) || r === 'stock' ? topBar() : '') + `<div class="pg">${view}</div>` + `<nav class="bn" aria-label="Main">${NAV.map(([k, l, i]) => `<a href="#/${k}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${svg(i)}${l}</a>`).join('')}</nav>`;
+  $('#app').innerHTML = ((MAIN.has(r) && !(r === 'div' && arg)) || r === 'stock' ? topBar() : '') + `<div class="pg">${view}</div>` + `<nav class="bn" aria-label="Main">${NAV.map(([k, l, i]) => `<a href="#/${k}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${svg(i)}${l}</a>`).join('')}</nav>`;
   window.scrollTo(0, y); bindForms(); flashPrices();
 }
 
@@ -1157,7 +1278,7 @@ function bindForms() {
       opportunities: (S.d.opportunities?.sectors || []).slice(0, 4).map(s => ({ sector: s.name, items: s.items.slice(0, 4).map(i => ({ sym: i.sym, tags: i.tags, plan: i.plan })) })), top_long: S.d.signals?.long?.slice(0, 8),
       mentioned: Object.fromEntries(Object.keys(S.d.universe || {}).filter(s => v.toUpperCase().includes(s)).slice(0, 4).map(s => [s, U(s)])), history: S.ui.chat.slice(-6) };
     const ans = await ai('User ka sawal neeche hai. Data se jawab do: wajah, risk, aur trade ho to entry/stop-loss/timeline. Faisla user ka hai.', ctx) || 'AI ke liye Settings mein Gemini API key daalein.';
-    S.ui.chat.push({ r: 'bot', t: ans }); LS.set('phx_chat', S.ui.chat.slice(-30)); render();
+    S.ui.chat.push({ r: 'bot', t: md(ans) }); LS.set('phx_chat', S.ui.chat.slice(-30)); render();
   };
   const lf = $('#lf'); if (lf) lf.onsubmit = async e => { e.preventDefault(); const f = new FormData(lf); try { await fbInit(); await FB.A.signInWithEmailAndPassword(FB.auth, f.get('e'), f.get('p')); toast('Login', 'Ho gaya. Data sync ho raha hai.'); } catch (er) { toast('Login nahi hua', er.code === 'auth/invalid-credential' ? 'Email/password ghalat, ya account abhi bana hi nahi (to "Naya account" dabayen).' : er.message); } };
   const ma = $('#mAmt'), mr = $('#mRisk'); if (ma) { ma.onchange = () => { S.set.monthly = +ma.value; saveAll(); render(); }; mr.onchange = () => { S.set.risk = mr.value; saveAll(); render(); }; }
@@ -1172,6 +1293,9 @@ document.addEventListener('click', async e => {
   if (['scrReset'].includes(a)) e.preventDefault();
   if (a === 'shToggle') { S.set.shariah_only = !S.set.shariah_only; saveAll(); render(); toast('Shariah', S.set.shariah_only ? 'Sirf Shariah compliant shares dikhenge.' : 'Saare shares dikhenge.', 2500); return; }
   if (a === 'focusSearch') { setTimeout(() => $('#sq')?.focus(), 80); return; }
+  if (a === 'aiDiv') { const s_ = el.dataset.s, box = $('#divAI'); box.textContent = 'AI soch raha hai…'; const x = divInfo(s_);
+    const t = await ai(`${s_} ka dividend analysis: kya yeh achha dividend share hai? Dividend kitna mehfooz hai (payout, munafa, history), aane wala dividend aur aakhri khareed, ex-date par kya hoga, entry kis price par, aur hold karun ya sirf dividend lun? Tax ${S.set.wht}% ke baad hisaab.`, { info: { price: x.p, yearly_rs: x.c?.yearly_rs, history: x.c?.history?.slice(0, 8), eps: x.eps, payout: x.payout, dy: x.dy, pattern: x.c?.pattern, next_est: x.c?.next_est }, upcoming: [...(S.d.dividends?.upcoming || []), ...(S.d.dividends?.actions || [])].filter(r => r.sym === s_), stock: U(s_), mine: S.holdings.filter(h => h.symbol === s_) });
+    box.textContent = md(t) || 'AI ke liye Settings mein Gemini key daalein.'; if (t) S.ai['d:' + s_] = t; return; }
   if (a === 'evF') { S.ui.evF = el.dataset.v; render(); return; }
   if (a === 'askAI') { S.ui.pendingQ = el.dataset.q; location.hash = '#/chat'; return; }
   if (a === 'impF') { S.ui.impF = el.dataset.v; render(); return; }
@@ -1202,17 +1326,17 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'analyseMarket') { const box = $('#mktAI'); box.textContent = 'AI soch raha hai…';
     const t = await ai('PSX ki abhi ki halat 5-6 jumlon mein: index, sectors, institutions, news ka asar, aur aage kya dekhna hai.', { live: S.live && { indices: S.live.indices, breadth: S.live.breadth, t: S.live.t }, sectors: S.d.market?.sectors, reports: S.d.reports, flows: S.d.flows?.smart_5d_by_sector, news: (S.d.news || []).slice(0, 10).map(n => n.title) });
-    box.textContent = t || 'AI ke liye Settings mein Gemini key daalein. Robot ki report: ' + (S.d.reports?.closing?.text || S.d.reports?.pulse?.[0]?.text || ''); if (t) S.ai.mkt = t; }
+    box.textContent = md(t) || 'AI ke liye Settings mein Gemini key daalein. Robot ki report: ' + (S.d.reports?.closing?.text || S.d.reports?.pulse?.[0]?.text || ''); if (t) S.ai.mkt = t; }
   else if (a === 'analyseStock') { const s = el.dataset.s, box = $('#stockAI'); box.textContent = 'AI soch raha hai…'; const h = await hist(s); const c = await comp(s);
     const t = await ai(`${s} ka analysis: kya yeh abhi khareedne, rakhne ya bechne layak hai aur kyun? Company ka kaam, numbers (sales/profit/EPS growth), valuation, dividend, catalysts aur timeline, pump risk, sector flow. Entry, stop-loss aur andazan waqt bhi.`, { stock: U(s), company: c && { desc: c.desc, fin_annual: c.fin_annual, fin_quarterly: c.fin_quarterly, ratios: c.ratios, payouts: c.payouts, announcements: c.announcements?.slice(0, 6) }, last_30_closes: h ? h.c.slice(-30) : null, sector_flow: S.d.flows?.smart_5d_by_sector?.[U(s)?.sector], mine: S.holdings.find(x => x.symbol === s) || null });
-    box.textContent = t || ruleText(s); if (t) S.ai['s:' + s] = t; }
+    box.textContent = md(t) || ruleText(s); if (t) S.ai['s:' + s] = t; }
   else if (a === 'aiRecovery') { const box = $('#recAI'); box.style.display = ''; box.querySelector('.txt').textContent = 'AI soch raha hai…';
     const losers = S.holdings.map(holdingView).filter(x => (x.plPct || 0) < -3).map(x => { const r = recoveryOf(x); return { sym: x.h.symbol, qty: x.h.qty, avg: x.h.avg, price: x.p, pl: x.plPct, sector: x.u.sector, verdict: r?.vtxt, conditions: r?.conds, score: x.u.score, fv: x.u.fv, snap: x.u.snap }; });
     const t = await ai(`Mere loss wale shares ka recovery plan banao. Budget Rs ${S.set.avg_budget} (zaroorat ho to zyada ka bhi batao, risk ke saath). Har share: hold/average/switch/cut, kitne share kab, naya avg, breakeven, aur bechne ki jagahein. Aakhir mein poore portfolio ke liye 3 qadam.`, { losers, portfolio: portfolioContext() });
-    box.querySelector('.txt').textContent = t || 'AI ke liye Settings mein Gemini key daalein.'; if (t) S.ai.rec = t; }
+    box.querySelector('.txt').textContent = md(t) || 'AI ke liye Settings mein Gemini key daalein.'; if (t) S.ai.rec = t; }
   else if (a === 'saveSettings') {
     Object.assign(S.set, { alert_level: $('#s_alert').value, quiet_start: $('#s_qs').value, quiet_end: $('#s_qe').value, intraday_push: $('#s_intra').checked, shariah_only: $('#s_sh').checked,
-      fee: +$('#s_fee').value, cgt: +$('#s_cgt').value, wht: +$('#s_wht').value, avg_budget: +$('#s_bud').value, zakat: $('#s_zak').checked, cash: +$('#s_cash').value || 0, details: $('#s_det').checked, max_stock: +$('#s_ms').value, max_sector: +$('#s_mx').value, gemini_key: $('#s_key').value.trim(), gemini_model: $('#s_model').value.trim() });
+      fee: +$('#s_fee').value, cgt: +$('#s_cgt').value, wht: +$('#s_wht').value, avg_budget: +$('#s_bud').value, zakat: $('#s_zak').checked, cash: +$('#s_cash').value || 0, details2: $('#s_det').checked, max_stock: +$('#s_ms').value, max_sector: +$('#s_mx').value, gemini_key: $('#s_key').value.trim(), gemini_model: $('#s_model').value.trim() });
     saveAll(); toast('Settings', 'Save ho gayin.'); }
   else if (a === 'exportCSV') exportCSV(el.dataset.w);
   else if (a === 'backup') { const { gemini_key, ...set } = S.set; download(`phoenix-backup-${today()}.json`, JSON.stringify({ holdings: S.holdings, journal: S.journal, watch: S.watch, filters: S.filters, settings: set, at: new Date().toISOString() }, null, 1), 'application/json'); }
@@ -1244,17 +1368,17 @@ function softUpdate() {
   });
 }
 function autoRender() { if (busy()) return; if (AUTO.has(curRoute()) && !document.querySelector('details[open]')) render(); else softUpdate(); }
-async function refresh() {
+async function refresh(force) {
   await Promise.all([loadAll(), loadLive()]);
   if (S.holdings.length) await Promise.all([...new Set(S.holdings.map(h => h.symbol))].map(hist));
   if (S.hist.KSE100 === undefined) await hist('KSE100');
   newAlerts(); LS.set('phx_lastpx', S.lastPx);
-  autoRender();
+  if (force) render(); else autoRender();
 }
 async function liveTick() { if (document.hidden) return; await loadLive(); autoRender(); }
 window.addEventListener('hashchange', () => { if (document.querySelector('.modal')) { document.querySelector('.modal').remove(); } render(); window.scrollTo(0, 0); });
 (async () => {
-  render(); await refresh(); fbInit();
+  render(); await refresh(true); fbInit();
   setInterval(refresh, 120000); setInterval(liveTick, 30000);
   setInterval(() => { S.hist = {}; S.comp = {}; }, 15 * 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });

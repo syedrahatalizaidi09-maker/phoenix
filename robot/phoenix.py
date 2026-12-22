@@ -81,6 +81,8 @@ def pick_jobs(now: datetime, meta: dict) -> list[str]:
             jobs.append("premarket")
         if si["after"] and done.get("close") != today:
             jobs.append("close")
+        if t >= dtime(17, 0) and done.get("dividends") != today and "close" not in jobs:
+            jobs.append("dividends")
         if t >= dtime(18, 15) and done.get("flows") != today:
             jobs.append("flows")
         if t >= dtime(20, 30) and done.get("plan") != today and done.get("close") == today:
@@ -626,6 +628,10 @@ def job_close(ctx, bootstrap=False):
     plan_check(ctx, mv)
     filings_check(ctx, uni)
     closing_report(ctx, mv, uni, flows, ok_regime, breadth50)
+    try:
+        dividend_alerts(ctx)
+    except Exception as e:  # noqa: BLE001
+        log.warning("dividend alerts failed: %s", e)
 
 
 def job_company(ctx, symbols: list[str]):
@@ -775,6 +781,48 @@ def build_dividends(base: dict):
     actions.sort(key=lambda r: r["bc_start"])
     X.save("dividends.json", {"t": X.now().isoformat(timespec="minutes"), "upcoming": upcoming, "actions": actions,
                               "companies": comp})
+
+
+def _bdays_until(day: str, today_: datetime) -> int:
+    d = _d(day)
+    if not d:
+        return 99
+    n, cur = 0, today_.date()
+    while cur < d.date():
+        cur += timedelta(days=1)
+        if cur.weekday() < 5:
+            n += 1
+    return n
+
+
+def dividend_alerts(ctx):
+    """💰 alerts: last day to buy coming up, and new dividend announcements for my holdings."""
+    dv = X.load("dividends.json", {})
+    al, now = ctx["al"], ctx["now"]
+    hold = {h["symbol"].upper() for h in ctx["priv"]["holdings"] if h.get("symbol")}
+    st = ctx["priv"]["settings"]
+    wht = float(st.get("wht", 15) or 15) / 100
+    for r in dv.get("upcoming", []) + dv.get("actions", []):
+        if not r.get("last_buy"):
+            continue
+        n = _bdays_until(r["last_buy"], now)
+        mine = r["sym"] in hold
+        if 0 <= n <= 2:
+            if r["kind"] == "cash" and r.get("rs"):
+                y = f", yield {r['rs'] / r['price'] * 100:.1f}%" if r.get("price") else ""
+                msg = (f"{r['sym']} Rs {r['rs']}/share ({r['pct']:g}%){y}. Tax ke baad ~Rs {r['rs'] * (1 - wht):.2f}. "
+                       f"Aakhri khareed {r['last_buy']}, ex-date {r['ex_date']}. Ex-date par price aksar itni hi gir jati hai.")
+            else:
+                msg = f"{r['sym']} {r['pct']:g}% {r['kind']}. Aakhri khareed {r['last_buy']}, book closure {r['bc_start']}."
+            when = "aaj" if n == 0 else "kal" if n == 1 else "2 din mein"
+            al.send(f"once:div:{r['sym']}:{r['bc_start']}:{r['kind']}", f"💰 Dividend · {r['sym']} · aakhri khareed {when}",
+                    msg, "info", public=not mine, private=mine, important=True, sym=r["sym"])
+    for r in X.load("payouts_market.json", {}).get("items", [])[:40]:
+        a = _d(r.get("announced"))
+        if r["sym"] in hold and a and (now.date() - a.date()).days <= 2 and r.get("items"):
+            al.send(f"once:divann:{r['sym']}:{r.get('bc_start')}", f"💰 {r['sym']} ne dividend announce kiya",
+                    f"{r['details']} · book closure {r.get('bc_start') or '-'} · aakhri khareed {r.get('last_buy') or '-'}.",
+                    "buy", public=False, private=True, important=True, sym=r["sym"])
 
 
 def build_opps(uni: dict, sigs: dict, flows: dict, smart: dict):
@@ -1194,7 +1242,7 @@ def main(argv):
                 ok_ = X.ntfy("🔥 Phoenix test alert", "Agar yeh message aap ke phone par aa gaya to Phoenix ke alerts theek kaam kar rahe hain.", 4, "bird", APP_URL)
                 meta["ntfy_test"] = {"t": now.isoformat(timespec="minutes"), "ok": bool(ok_)}
             elif j == "dividends":
-                build_dividends(ctx["base"])
+                build_dividends(ctx["base"]); dividend_alerts(ctx); done["dividends"] = today
             elif j == "companydebug":
                 h_ = C.get_html("LUCK")
                 i_ = h_.find('id="payouts"')
