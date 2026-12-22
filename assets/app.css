@@ -169,3 +169,4 @@ table.t th{color:var(--mut);font-weight:600;font-size:11px}
 .zbar{position:relative;height:8px;border-radius:4px;background:linear-gradient(90deg,#C0443F 0 30%,#C98222 30% 45%,#4E5566 45% 55%,#16A57A 55% 70%,#0E6E52 70%)}
 .zbar .mk{position:absolute;top:-6px;width:20px;height:20px;border-radius:10px;border:3px solid var(--tx);background:var(--bg);transform:translateX(-10px)}
 .z-ef{color:#F0645E}.z-f{color:#F5A33D}.z-n{color:#9AA0AE}.z-g{color:#22C08A}.z-eg{color:#3CE0A8}
+.hs .chip{white-space:nowrap;flex-shrink:0}

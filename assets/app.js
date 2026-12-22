@@ -262,6 +262,40 @@ const TAGS = { swing: 'Swing', momentum: 'Momentum ⚡', value: 'Value', dividen
 const tagHtml = t => `<span class="tg tg-${t}">${TAGS[t] || t}</span>`;
 
 // ------------------------------------------------------------------ views
+function upcomingEvents() {
+  const t0 = today(), mine = new Set(S.holdings.map(h => h.symbol)), watch = new Set(S.watch), ev = [];
+  const add = (d, sym, type, txt, why) => { if (d && d >= t0) ev.push({ d, sym, type, txt, why, mine: mine.has(sym), watch: watch.has(sym) }); };
+  (S.d.dividends?.upcoming || []).forEach(r => { add(r.last_buy, r.sym, 'Dividend', `Aakhri khareed: Rs ${n2(r.rs)}/share (${r.pct}%)`, `Ex-date ${r.ex_date}, book closure ${r.bc_start}`); });
+  (S.d.dividends?.actions || []).forEach(r => add(r.bc_start, r.sym, r.kind === 'bonus' ? 'Bonus' : 'Right', `${r.pct}% ${r.kind}`, 'Book closure'));
+  const comps = S.d.dividends?.companies || {};
+  [...mine, ...watch].forEach(s => { const c = comps[s]; if (c?.next_est) add(c.next_est.month + '-15', s, 'Dividend (andaza)', `~Rs ${n2(c.next_est.rs)} (pichle pattern se)`, 'Andaza, pakka nahi'); });
+  (S.d.announcements?.items || []).filter(a => a.tag === 'Board Meeting').slice(0, 60).forEach(a => {
+    const m = String(a.title).match(/(\d{1,2})(?:st|nd|rd|th)?[-\/ ]([A-Za-z]{3,9})[-\/ ,]+(\d{4})/); let d = null;
+    if (m) { const dt = new Date(`${m[1]} ${m[2]} ${m[3]}`); if (!isNaN(dt)) d = new Date(dt.getTime() + 5 * 3600e3).toISOString().slice(0, 10); }
+    const near = (Date.now() - new Date(a.date + 'T00:00:00+05:00')) / 864e5 <= 7;
+    if (d) add(d, a.sym, 'Board Meeting', a.title.slice(0, 80), 'Results/dividend ka faisla ho sakta hai');
+    else if (near && (mine.has(a.sym) || watch.has(a.sym))) add(t0, a.sym, 'Board Meeting', a.title.slice(0, 80), `Notice ${a.date}: tareekh PSX notice mein dekhein`);
+  });
+  const p = S.d.reports?.plan; if (p?.for) add(p.for, '', 'Kal ka plan', `Tezi ${p.scenarios?.up ?? '–'}% · Mandi ${p.scenarios?.down ?? '–'}%`, (p.hot || []).join(', '));
+  return ev.sort((a, b) => a.d.localeCompare(b.d) || (b.mine - a.mine) || (b.watch - a.watch));
+}
+function evRow(e) {
+  const ic = { 'Dividend': '💰', 'Dividend (andaza)': '💰', 'Bonus': '🎁', 'Right': '🧾', 'Board Meeting': '🏛', 'Kal ka plan': '🌙' }[e.type] || '📌';
+  const d = new Date(e.d + 'T00:00:00+05:00'), days = Math.round((d - new Date(today() + 'T00:00:00+05:00')) / 864e5);
+  return `<a class="li" href="${e.sym ? '#/stock/' + e.sym : '#/night'}"><div class="row" style="gap:10px;min-width:0"><div style="text-align:center;min-width:42px"><div class="h" style="font-size:18px">${d.getDate()}</div><div class="tiny mut">${d.toLocaleString('en-GB', { month: 'short' }).toUpperCase()}</div></div>
+  <div style="min-width:0"><div class="small"><b>${ic} ${e.sym || ''}</b> <span class="yl">${esc(e.type)}</span>${e.mine ? ' <span class="tag t-warn">Meri</span>' : e.watch ? ' <span class="tag t-info">⭐</span>' : ''}</div><div class="tiny sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.txt)}</div></div></div><span class="tiny ${days <= 2 ? 'yl b' : 'mut'}">${days === 0 ? 'Aaj' : days === 1 ? 'Kal' : days + ' din'}</span></a>`;
+}
+function vEvents() {
+  const ev = upcomingEvents(), f = S.ui.evF || 'all';
+  const list = ev.filter(e => f === 'all' || (f === 'mine' ? e.mine : f === 'watch' ? e.watch : e.type.startsWith(f)));
+  return `${backHeader('🗓 Aane wale events', 'Dividends · bonus · board meetings · plan')}<div class="col">
+  <div class="hs">${[['all', 'Sab'], ['mine', 'Meri holdings'], ['watch', 'Watchlist'], ['Dividend', 'Dividend'], ['Board', 'Board meetings']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="evF" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="card list" style="padding:2px 14px">${list.map(evRow).join('') || '<div class="empty">Koi aane wala event nahi mila.</div>'}</div>
+  <div class="tiny mut">Event par tap karein: share ki poori tafseel, timeline aur plan khulega.</div></div>`;
+}
+function dashCard(href, icon, title, body, right = '') {
+  return `<div class="card" data-go="${href}" role="link" tabindex="0" style="cursor:pointer"><div class="sb" style="margin-bottom:8px"><div class="row" style="gap:8px"><span class="sec-h"><span class="ib" style="width:30px;height:30px;font-size:15px">${icon}</span></span><b style="font-size:15px">${title}</b></div><span class="small teal">${right || 'Tafseel ›'}</span></div>${body}</div>`;
+}
 const KIND_TAG = { macro: ['Maeeshat / data', 't-info'], corporate: ['Company', 't-warn'], sector: ['Sector data', 't-buy'], market: ['Market', 't-info'], event: ['Event', 't-sell'], news: ['Khabar', 't-info'] };
 const arrowOf = d => d > 0 ? '<b class="up">⬆</b>' : d < 0 ? '<b class="dn">⬇</b>' : '<b class="mut">•</b>';
 function impactCard(it, compact) {
@@ -390,7 +424,7 @@ function fgHistChart(hist, h = 190) {
   <text x="${L}" y="${h + 13}" fill="#8D919B" font-size="10">${hist[0][0].slice(5)}</text><text x="${W}" y="${h + 13}" fill="#8D919B" font-size="10" text-anchor="end">${hist[hist.length - 1][0].slice(5)}</text></svg>`;
 }
 
-function vHome() {
+function vHomeOld() {
   const rep = S.d.reports || {}, st = liveUse() ? S.live.status : S.d.meta?.status;
   const sum = st === 'open' ? rep.pulse?.[0] : (rep.closing && st !== 'pre' ? rep.closing : rep.premarket || rep.pulse?.[0]);
   const hv = S.holdings.map(holdingView), myAlerts = hv.flatMap(x => x.alerts).slice(0, 3);
@@ -434,6 +468,53 @@ function moversData() {
     ulock: syms.filter(x => lockOf(x.q) === 'U').sort((a, b) => (b.q.vol || 0) - (a.q.vol || 0)),
     llock: syms.filter(x => lockOf(x.q) === 'L').sort((a, b) => (b.q.vol || 0) - (a.q.vol || 0)), all: syms, traded
   };
+}
+function vHome() {
+  const rep = S.d.reports || {}, st = liveUse() ? S.live.status : S.d.meta?.status;
+  const sum = st === 'open' ? rep.pulse?.[0] : (rep.closing && st !== 'pre' ? rep.closing : rep.premarket || rep.pulse?.[0]);
+  const hv = S.holdings.map(holdingView), alerts = hv.flatMap(x => x.alerts);
+  const news = (S.d.news || []).slice(0, 12);
+  const login = CFG.firebase?.apiKey && !S.user ? `<a class="card row" href="#/settings" style="border-color:var(--aib)"><div style="font-size:20px">🔐</div><div><div class="b small">Login karein</div><div class="tiny mut">Login ke baad aap ka saara data (holdings, trades, journal) yahin dashboard par aa jayega, phone aur tablet dono par</div></div></a>` : '';
+  // portfolio
+  const val = hv.reduce((a, x) => a + (x.val || 0), 0), cost = hv.reduce((a, x) => a + x.h.qty * x.h.avg, 0);
+  const tdy = hv.reduce((a, x) => { const q = Q(x.h.symbol); if (!q || q.ldcp == null || x.p == null) return a; return a + x.h.qty * (x.p - (x.h.date && x.h.date >= today() ? x.h.avg : q.ldcp)); }, 0);
+  const pf = S.holdings.length ? dashCard('#/holdings', '💼', 'Meri Portfolio', `<div class="sb"><div><div class="tiny mut">MARKET VALUE</div><div class="h num" style="font-size:22px;color:#5FE0CC">Rs ${n0(val)}</div></div>
+    <div style="text-align:right"><div class="small">Aaj <b class="${cls(tdy)}">${sgn(tdy, 0)}</b></div><div class="small">Kul <b class="${cls(val - cost)}">${sgn(val - cost, 0)} (${cost ? sgn((val - cost) / cost * 100, 1) : 0}%)</b></div></div></div>
+    <div class="chips" style="margin-top:8px">${S.holdings.length} shares · ${hv.filter(x => x.h.type !== 'long').length} active trades${alerts.length ? ` · <span class="dn b">${alerts.filter(a => a.lv === 'sell').length} sell alerts</span>` : ''}${hv.filter(x => (x.plPct || 0) < -3).length ? ` · <span class="or">${hv.filter(x => (x.plPct || 0) < -3).length} Recovery mein</span>` : ''}</div>
+    ${alerts.slice(0, 2).map(a => `<div class="small" style="margin-top:6px"><span class="tag ${a.lv === 'sell' ? 't-sell' : 't-warn'}">${a.lv === 'sell' ? 'SELL' : '!'}</span> ${esc(a.t)}</div>`).join('')}`)
+    : dashCard('#/holdings', '💼', 'Meri Portfolio', '<div class="small sub">Abhi koi holding nahi. Yahan tap karke add karein, ya Settings mein login/backup se laayen.</div>', 'Add ›');
+  // signals
+  const sig = S.d.signals || {}, sh = S.set.shariah_only;
+  const sw = (sig.swing || []).filter(t => !sh || U(t.sym)?.shariah).slice(-3).reverse(), mo = (sig.momentum || []).filter(t => t.date === today() && (!sh || U(t.sym)?.shariah)).slice(-3).reverse();
+  const sigRow = (t, k) => `<a href="#/stock/${t.sym}" style="display:block;margin-top:8px"><div class="sb small"><span><span class="tag ${k === 'm' ? 't-sell' : 't-buy'}">${k === 'm' ? '⚡ BUY' : 'BUY'}</span> <b>${t.sym}</b></span><span class="tiny mut">${k === 'm' ? 'High risk · 1–3 din' : 'T1 ~' + (t.eta1 || '?') + ' din'}</span></div><div class="tiny sub" style="margin-top:2px">Entry ${n2(t.entry_lo)}–${n2(t.entry_hi)} · SL <span class="dn">${n2(t.sl)}</span> · T1 <span class="up">${n2(t.tp1)}</span> · T2 <span class="up">${n2(t.tp2)}</span></div></a>`;
+  const sigs = dashCard('#/signals', '📈', 'Signals', (sw.length || mo.length) ? sw.map(t => sigRow(t, 's')).join('') + mo.map(t => sigRow(t, 'm')).join('') : `<div class="small sub">${sig.regime && !sig.regime.ok ? 'Market filter kamzor: naye swing signals ruke hue hain (hifazat).' : 'Abhi koi naya signal nahi. Robot har close aur har minute check karta hai.'}</div>`, `${(sig.swing || []).length + mo.length} ›`);
+  // opportunities
+  const os = (S.d.opportunities?.sectors || []).map(s => ({ ...s, items: s.items.filter(i => !sh || i.shariah) })).filter(s => s.items.length).slice(0, 3);
+  const opps = dashCard('#/opps', '🔥', 'Mauqe (Opportunities)', os.length ? os.map(s => `<div class="sb small" style="margin-top:6px"><span><b>${esc(s.name)}</b> <span class="tiny mut">${s.items.length} mauqe</span></span><span class="tiny">${s.items.slice(0, 3).map(i => `<b>${i.sym}</b>`).join(' · ')}</span></div>`).join('') : '<div class="small sub">Robot ki agli closing run ke baad.</div>');
+  // events
+  const ev = upcomingEvents();
+  const evs = dashCard('#/events', '🗓', 'Aane wale events', ev.length ? `<div class="list">${ev.slice(0, 5).map(evRow).join('')}</div>` : '<div class="small sub">Abhi koi aane wala event nahi.</div>', `${ev.length} ›`);
+  // market mini
+  const k = indexVal('KSE100') || {}, fg = S.d.sentiment, fl = S.d.flows;
+  const mkt = dashCard('#/market', '📊', 'Market', `<div class="grid3"><div class="stat"><div class="l">KSE-100</div><div class="v num">${k.value ? n0(k.value) : '–'}</div><div class="tiny ${cls(k.ch)}">${k.pct != null ? sgn(k.pct) + '%' : ''}</div></div>
+    <div class="stat"><div class="l">Fear & Greed</div><div class="v ${fg ? zoneCls(fg.zone) : ''}">${fg ? n0(fg.score) : '–'}</div><div class="tiny mut">${fg ? esc(fg.zone) : ''}</div></div>
+    <div class="stat"><div class="l">Foreign</div><div class="v ${cls(fl?.today_by_client?.Foreign)}">${fl?.today_by_client ? sgn(fl.today_by_client.Foreign, 1) : '–'}</div><div class="tiny mut">cr · ${esc((fl?.date || '').slice(5))}</div></div></div>`);
+  const quick = ['Meri holdings ka haal batao', 'Aaj kaunsa share dekhun?', 'Kal market ka kya imkaan hai?', 'Kis holding mein average karun?'];
+  return `<div class="col">
+  ${login}
+  <div class="card ai"><div class="sb"><div class="lbl">✦ PHOENIX AI ASSISTANT</div><a class="small or" href="#/chat">Chat ›</a></div>
+   <div class="txt" id="mktAI">${esc(sum?.text || 'Robot ki report ka intezar.')}</div>
+   <form id="qf" class="row" style="margin-top:10px"><input id="qa" placeholder="Kuch bhi poochein…" aria-label="Phoenix se poochein" autocomplete="off" style="flex:1;min-height:42px;border-radius:12px;border:1px solid var(--aib);background:#0F0C0A;color:var(--tx);padding:0 12px"><button class="btn" aria-label="Poocho" style="width:46px;padding:0">${svg('send', 18, '#1A0E04')}</button></form>
+   <div class="hs" style="margin-top:8px">${quick.map(q => `<button class="chip" data-act="askAI" data-q="${esc(q)}">${esc(q)}</button>`).join('')}<button class="chip" data-act="analyseMarket">✦ Market analyse karo</button></div></div>
+  ${pf}${sigs}${opps}${evs}
+  ${impactBlock(2)}
+  ${mkt}
+  <div class="tiles">${[['#/night', '🌙', 'Night Desk', 'Kal ka plan'], ['#/dividends', '💰', 'Dividends', 'Ex-dates'], ['#/flow', '🏦', 'Smart Money', 'FIPI/LIPI'], ['#/recovery', '🩺', 'Recovery', 'Loss ka hal'], ['#/journal', '📒', 'Journal', 'Trades record'], ['#/report', '📋', 'Signal report', 'Sahi/ghalat']].map(([h, i, t, s]) => `<a class="tile" href="${h}"><span class="ti">${i}</span><span class="tt">${t}</span><span class="ts">${s}</span></a>`).join('')}</div>
+  ${news.length ? `${sectionHead(svg('chat', 18), 'Latest Business News', '#/impact')}<div class="hs">${news.map(n => `<a class="news" href="${esc(n.link)}" target="_blank" rel="noopener"><div class="row tiny" style="gap:6px">${(n.symbols || []).filter(s => s !== 'PSX').slice(0, 2).map(s => `<span class="pill">${s} <span class="${cls(dayPct(s))}">${dayPct(s) != null ? sgn(dayPct(s)) + '%' : ''}</span></span>`).join('')}${(n.sectors || []).slice(0, 1).map(s => `<span class="pill">${esc(s)}</span>`).join('')}</div><div class="tt">${esc(n.title)}</div><div class="sb tiny mut"><span>${esc(n.src)} · ${ago(n.t)}</span><span class="b ${n.dir === 'up' ? 'up' : n.dir === 'down' ? 'dn' : 'mut'}">${n.dir === 'up' ? '⬆ asar' : n.dir === 'down' ? '⬇ asar' : ''}</span></div></a>`).join('')}</div>` : ''}
+  ${annBlock(6)}
+  ${S.watch.length ? `${sectionHead('⭐', 'Watchlist', '#/stocks?w')}<div class="card" style="padding:0;overflow:hidden">${S.watch.slice(0, 6).map(stkRow).join('')}</div>` : ''}
+  ${sectionHead('🔔', 'Live alerts')}${(S.d.alerts || []).slice(0, 5).map(alertRow).join('') || '<div class="card empty">Abhi koi alert nahi.</div>'}
+  </div>`;
 }
 function vMarket() {
   const k = indexVal('KSE100') || {}, md = moversData(), tab = S.ui.mvTab || 'active';
@@ -1040,7 +1121,7 @@ function exportCSV(w) {
 }
 
 // ---------------------------------------------------------------- router
-const ROUTES = { home: vHome, market: vMarket, opps: vOpps, signals: vOpps, holdings: vHoldings, portfolio: vHoldings, stocks: vStocks, plan: vPlan, recovery: vRecovery, journal: vJournal, flow: vFlow, fg: vFG, ann: vAnn, impact: vImpact, screener: vScreener, dividends: vDividends, night: vNight, report: vReport, chat: vChat, settings: vSettings };
+const ROUTES = { home: vHome, market: vMarket, opps: vOpps, signals: vOpps, holdings: vHoldings, portfolio: vHoldings, stocks: vStocks, plan: vPlan, recovery: vRecovery, journal: vJournal, flow: vFlow, fg: vFG, ann: vAnn, impact: vImpact, events: vEvents, screener: vScreener, dividends: vDividends, night: vNight, report: vReport, chat: vChat, settings: vSettings };
 const NAV = [['home', 'Home', 'home'], ['market', 'Market', 'mkt'], ['opps', 'Mauqe', 'fire'], ['holdings', 'Portfolio', 'hold'], ['stocks', 'Stocks', 'list']];
 const MAIN = new Set(['home', 'market', 'opps', 'signals', 'holdings', 'portfolio', 'stocks']);
 
@@ -1050,7 +1131,7 @@ function render() {
   if (r === 'stocks' && qs) { const p = new URLSearchParams(qs); if (p.has('w')) S.ui.st = { ...S.ui.st, idx: 'watch' }; if (p.get('s')) S.ui.st = { ...S.ui.st, sort: p.get('s') }; history.replaceState(history.state, '', '#/stocks'); }
   if (r === 'signals' && !S.ui.oppTab) S.ui.oppTab = 'swing';
   const view = r === 'stock' ? vStock(decodeURIComponent(arg || '').toUpperCase()) : (ROUTES[r] || vHome)();
-  const active = r === 'stock' ? 'stocks' : ['plan', 'recovery', 'journal', 'portfolio'].includes(r) ? 'holdings' : ['flow', 'fg', 'screener'].includes(r) ? 'market' : r === 'signals' ? 'opps' : ['dividends', 'night', 'report', 'chat', 'settings', 'ann', 'impact'].includes(r) ? 'home' : r;
+  const active = r === 'stock' ? 'stocks' : ['plan', 'recovery', 'journal', 'portfolio'].includes(r) ? 'holdings' : ['flow', 'fg', 'screener'].includes(r) ? 'market' : r === 'signals' ? 'opps' : ['dividends', 'night', 'report', 'chat', 'settings', 'ann', 'impact', 'events'].includes(r) ? 'home' : r;
   const y = window.scrollY;
   $('#app').innerHTML = (MAIN.has(r) || r === 'stock' ? topBar() : '') + `<div class="pg">${view}</div>` + `<nav class="bn" aria-label="Main">${NAV.map(([k, l, i]) => `<a href="#/${k}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${svg(i)}${l}</a>`).join('')}</nav>`;
   window.scrollTo(0, y); bindForms(); flashPrices();
@@ -1065,6 +1146,8 @@ function flashPrices() {
   setTimeout(() => document.querySelectorAll('.flash-up,.flash-dn').forEach(el => el.classList.remove('flash-up', 'flash-dn')), 1500);
 }
 function bindForms() {
+  const qf = $('#qf'); if (qf) qf.onsubmit = e => { e.preventDefault(); const v = $('#qa').value.trim(); if (!v) return; S.ui.pendingQ = v; location.hash = '#/chat'; };
+  if (S.ui.pendingQ && $('#cf')) { const pq = S.ui.pendingQ; S.ui.pendingQ = null; setTimeout(() => { const i = $('#ask'); if (i) { i.value = pq; $('#cf').requestSubmit(); } }, 30); }
   const sq = $('#sq'); if (sq) sq.oninput = e => { S.ui.st.q = e.target.value; S.ui.st.n = 60; const pos = e.target.selectionStart; render(); const n = $('#sq'); n.focus(); n.setSelectionRange(pos, pos); };
   document.querySelectorAll('select[data-st]').forEach(el => el.onchange = () => { S.ui.st[el.dataset.st] = el.value; S.ui.st.n = 60; render(); window.scrollTo(0, 0); });
   const q = $('#q'); if (q) q.oninput = e => { S.ui.scr.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
@@ -1082,12 +1165,15 @@ function bindForms() {
 }
 document.addEventListener('click', async e => {
   const go = e.target.closest('[data-go]');
-  if (go && !e.target.closest('[data-act]')) { location.hash = go.dataset.go; return; }
+  const ia = e.target.closest('a');
+  if (go && !e.target.closest('[data-act]') && !(ia && go.contains(ia))) { location.hash = go.dataset.go; return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act;
   if (['scrReset'].includes(a)) e.preventDefault();
   if (a === 'shToggle') { S.set.shariah_only = !S.set.shariah_only; saveAll(); render(); toast('Shariah', S.set.shariah_only ? 'Sirf Shariah compliant shares dikhenge.' : 'Saare shares dikhenge.', 2500); return; }
   if (a === 'focusSearch') { setTimeout(() => $('#sq')?.focus(), 80); return; }
+  if (a === 'evF') { S.ui.evF = el.dataset.v; render(); return; }
+  if (a === 'askAI') { S.ui.pendingQ = el.dataset.q; location.hash = '#/chat'; return; }
   if (a === 'impF') { S.ui.impF = el.dataset.v; render(); return; }
   if (a === 'mvTab') { S.ui.mvTab = el.dataset.v; render(); return; }
   if (a === 'annF') { S.ui.annF = el.dataset.v; render(); return; }
