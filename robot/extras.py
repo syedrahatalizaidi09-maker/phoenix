@@ -301,6 +301,7 @@ def load_private() -> dict:
         except Exception as e:  # noqa: BLE001
             log.warning("firebase read failed: %s", e)
     raw = os.environ.get("PHOENIX_HOLDINGS", "").strip()
+    out["note"] = "PHOENIX_HOLDINGS secret nahi mila" if not raw else ""
     if raw:
         try:
             j = json.loads(raw)
@@ -309,6 +310,7 @@ def load_private() -> dict:
             out["source"] = "secret"
         except Exception as e:  # noqa: BLE001
             log.warning("PHOENIX_HOLDINGS secret is not valid JSON: %s", e)
+            out["note"] = f"PHOENIX_HOLDINGS ka text sahi JSON nahi (length {len(raw)}, shuru: {raw[:12]!r})"
     return out
 
 

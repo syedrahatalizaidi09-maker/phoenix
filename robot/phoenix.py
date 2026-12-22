@@ -824,7 +824,7 @@ def main(argv):
     meta.update({"updated": now.isoformat(timespec="minutes"), "last_jobs": jobs,
                  "status": "open" if si.get("open") else ("pre" if si.get("before") and now.time() >= dtime(8, 0) else "closed"),
                  "holdings_source": priv.get("source", "none"),
-                 "holdings_count": len(priv.get("holdings", []))})
+                 "holdings_count": len(priv.get("holdings", [])), "holdings_note": priv.get("note", "")})
     al.close()
     X.save("meta.json", meta)
 
