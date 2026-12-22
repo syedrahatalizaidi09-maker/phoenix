@@ -27,7 +27,7 @@ log = logging.getLogger("phoenix")
 
 APP_URL = os.environ.get("APP_URL", "")
 POLICY_RATE = float(os.environ.get("POLICY_RATE") or 12)
-MAX_UNIVERSE = 320
+MAX_UNIVERSE = 320  # KSE100 + KMI All Share + your holdings
 HIST_KEEP = 420
 
 # Regular market hours (PKT). Fri has two sessions. Edit if PSX changes timings.
