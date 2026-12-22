@@ -195,7 +195,17 @@ def build_universe(holding_syms: list[str]) -> dict:
     kmi30 = set(psx.index_members("KMI30"))
     kse30 = set(psx.index_members("KSE30"))
     old = X.load("universe_base.json", {})
+    if not syms.empty:
+        X.save("symbols.json", {str(k): [str(r.get("name") or k), X.short_sector(r.get("sector_name"))]
+                                 for k, r in syms.iterrows()})
     if not kse100 and old:
+        for s in holding_syms:
+            if s not in old:
+                nm, sec = s, "Others"
+                if not syms.empty and s in syms.index:
+                    nm, sec = str(syms.loc[s].get("name") or s), X.short_sector(syms.loc[s].get("sector_name"))
+                old[s] = {"name": nm, "sector": sec, "shariah": False, "kmi30": False, "kse100": False, "kse30": False}
+        X.save("universe_base.json", old)
         return old
     members = list(dict.fromkeys(kse100 + sorted(kmi) + holding_syms))[:MAX_UNIVERSE]
     base = {}
@@ -258,7 +268,8 @@ def market_view(board: pd.DataFrame, base: dict, now: datetime, meta: dict, live
         "sectors": [{"name": n, "pct": round(r.pct, 2), "value_cr": round(r.value / 1e7, 1)} for n, r in sec.iterrows()],
         "gainers": top(movers.head(6)), "losers": top(movers.tail(6).iloc[::-1]),
         "active": top(b.sort_values("value", ascending=False).head(6)),
-        "live": {s: [round(float(r.current), 2), round(float(r.pct), 2), int(r.volume or 0)] for s, r in b.iterrows()},
+        "live": {s: [round(float(r.current), 2), round(float((r.current / r.ldcp - 1) * 100) if r.ldcp else 0, 2), int(r.volume or 0)]
+                 for s, r in board.iterrows() if pd.notna(r.current)},
     }
 
 
@@ -780,6 +791,14 @@ def main(argv):
     log.info("Phoenix %s jobs=%s holdings=%d (%s)", now.isoformat(timespec="minutes"), jobs,
              len(priv.get("holdings", [])), priv.get("source", "none"))
     base = X.load("universe_base.json", {})
+    hsyms = [str(h["symbol"]).upper() for h in priv.get("holdings", []) if h.get("symbol")]
+    missing = [s for s in hsyms if s not in base]
+    if base and (missing or not os.path.exists(X.DATA / "symbols.json")):
+        try:
+            base = build_universe(hsyms)
+            refresh_history(missing, only_missing=True)
+        except Exception as e:  # noqa: BLE001
+            log.warning("adding holdings to universe failed: %s", e)
     al = Alerter(meta, priv["settings"], now)
     ctx = {"now": now, "meta": meta, "priv": priv, "base": base, "al": al}
     done = meta.setdefault("done", {})

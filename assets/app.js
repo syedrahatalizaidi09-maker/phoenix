@@ -33,7 +33,7 @@ const S = {
   d: {}, hist: {}, holdings: LS.get('phx_holdings', []), set: Object.assign({}, DEF_SET, LS.get('phx_settings', {})),
   ui: { sigTab: 'swing', scr: 'Long term', q: '', chat: LS.get('phx_chat', []) }, user: null, seenAlerts: LS.get('phx_seen', '')
 };
-const FILES = ['meta', 'market', 'universe', 'signals', 'reports', 'flows', 'news', 'alerts'];
+const FILES = ['meta', 'market', 'universe', 'signals', 'reports', 'flows', 'news', 'alerts', 'symbols'];
 async function getJSON(p) { const r = await fetch(`${p}?t=${Date.now()}`, { cache: 'no-store' }); if (!r.ok) throw new Error(p); return r.json(); }
 async function loadAll() {
   await Promise.all(FILES.map(f => getJSON(`data/${f}.json`).then(j => { S.d[f] = j; }).catch(() => { S.d[f] = S.d[f] || null; })));
@@ -44,6 +44,7 @@ async function hist(sym) {
   return S.hist[sym];
 }
 const U = s => (S.d.universe || {})[s] || null;
+const SYMINFO = s => (S.d.symbols || {})[s] || null;
 function price(sym) { const l = S.d.market?.live?.[sym]; return l ? l[0] : U(sym)?.price ?? null; }
 function dayPct(sym) { const l = S.d.market?.live?.[sym]; return l ? l[1] : null; }
 function saveHold() { LS.set('phx_holdings', S.holdings); cloudSave(); }
@@ -51,7 +52,8 @@ function saveSet() { LS.set('phx_settings', S.set); cloudSave(); }
 
 // -------------------------------------------------------------- holdings
 function holdingView(h) {
-  const u = U(h.symbol) || {}, p = price(h.symbol), sn = u.snap || {}, fv = u.fv || {}, pump = u.pump || {};
+  const si = SYMINFO(h.symbol);
+  const u = U(h.symbol) || (si ? { name: si[0], sector: si[1] } : {}), p = price(h.symbol), sn = u.snap || {}, fv = u.fv || {}, pump = u.pump || {};
   const fee = S.set.fee / 100, cgt = S.set.cgt / 100;
   const cost = h.qty * h.avg * (1 + fee), val = p ? h.qty * p : null;
   const proceeds = val ? val * (1 - fee) : null, gain = proceeds !== null ? proceeds - cost : null;
@@ -265,14 +267,15 @@ function vHoldings() {
 
 function holdingForm(i) {
   const h = i !== undefined ? S.holdings[i] : { symbol: '', qty: '', avg: '', date: new Date().toISOString().slice(0, 10) };
-  const opts = Object.keys(S.d.universe || {}).sort().map(s => `<option value="${s}">`).join('');
+  const all = Object.assign({}, S.d.symbols || {}); Object.entries(S.d.universe || {}).forEach(([k, v]) => { all[k] = all[k] || [v.name, v.sector]; });
+  const opts = Object.keys(all).sort().map(s => `<option value="${s}">${esc(all[s][0])}</option>`).join('');
   modal(`<div class="h" style="font-size:18px;margin-bottom:12px">${i !== undefined ? 'Holding edit' : 'Naya stock'}</div>
   <form id="hf" class="col">
    <label class="field">Symbol<input name="symbol" list="syms" required value="${esc(h.symbol)}" autocapitalize="characters" placeholder="e.g. LUCK"></label><datalist id="syms">${opts}</datalist>
    <div class="grid2"><label class="field">Quantity<input name="qty" type="number" min="1" step="1" required value="${esc(h.qty)}"></label><label class="field">Avg price (Rs)<input name="avg" type="number" min="0" step="0.01" required value="${esc(h.avg)}"></label></div>
    <label class="field">Khareed ki tareekh<input name="date" type="date" value="${esc(h.date || '')}"></label>
    <div class="grid2"><label class="field">Stop-loss (optional)<input name="sl" type="number" step="0.01" value="${esc(h.sl || '')}" placeholder="auto"></label><label class="field">Target (optional)<input name="target" type="number" step="0.01" value="${esc(h.target || '')}" placeholder="fair value"></label></div>
-   <div class="tiny mut">Stop-loss khali chhoren to app avg − 2×ATR use karegi.</div>
+   <div class="tiny mut">Stop-loss khali chhoren to app avg − 2×ATR use karegi. Koi share list mein na aaye to symbol khud type kar dein: robot agli run mein us ka analysis shuru kar dega.</div>
    <div class="row"><button class="btn" type="submit" style="flex:1">Save</button>${i !== undefined ? '<button class="btn ghost" type="button" id="hdel">Delete</button>' : ''}</div>
   </form>`, m => {
     $('#hf', m).onsubmit = e => {
@@ -308,7 +311,10 @@ function vPlan() {
 let chartRef = null;
 function vStock(sym) {
   const u = U(sym);
-  if (!u) return `${backHeader(sym)}<div class="card empty">Yeh share Phoenix ki list mein nahi.</div>`;
+  if (!u) { const si = SYMINFO(sym), p = price(sym), dp = dayPct(sym);
+    return `${backHeader(sym, si ? esc(si[0]) + ' · ' + esc(si[1]) : '')}<div class="card"><div class="h" style="font-size:24px">${n2(p)}</div><div class="small ${cls(dp)}">${dp !== null ? sgn(dp) + '%' : ''}</div>
+    <div class="small sub" style="margin-top:10px;line-height:1.5">Is share ka poora analysis (score, fair value, chart) abhi nahi. Agar yeh aap ki holdings mein hai to robot agli run mein is ka analysis shuru kar dega.</div></div>
+    <button class="btn ghost" data-act="addFromStock" data-s="${sym}">+ Holdings mein daalo</button>`; }
   const sn = u.snap || {}, fv = u.fv || {}, sc = u.score || {}, p = price(sym), dp = dayPct(sym);
   const bars = [['Fundamentals', sc.fund], ['Valuation', sc.val], ['Technical', sc.tech], ['Smart money flow', sc.flow]];
   const col = v => v >= 65 ? 'var(--up)' : v >= 45 ? 'var(--yl)' : 'var(--dn)';
@@ -390,12 +396,14 @@ function vScreener() {
   const keep = { 'Long term': r => r.u.pump.level !== 'high' && (r.u.pe || 0) > 0, 'Dividend': r => (r.u.dy || 0) >= 5 && (r.u.pe || 0) > 0, 'Blue chip': r => r.u.kse30, 'Penny': r => r.u.price < 20 && r.u.pump.level !== 'high',
     'Swing': r => r.u.snap.trend === 'up' && r.u.snap.hh55 && r.u.snap.close >= 0.96 * r.u.snap.hh55, 'Undervalued': r => (r.u.fv.gap || 0) > 15 && (r.u.pe || 0) > 0 && r.u.snap.trend !== 'down', 'Pump risk': r => r.u.pump.score >= 30, 'Sab': () => true };
   rows = rows.filter(r => r.u.score && keep[f](r)).sort((a, b) => val[f](b) - val[f](a)).slice(0, 40);
+  const extra = q ? Object.entries(S.d.symbols || {}).filter(([s, v]) => !uni[s] && (s.includes(q) || String(v[0]).toUpperCase().includes(q))).slice(0, 15) : [];
   const right = r => f === 'Pump risk' ? `<span class="b yl">⚠ ${r.u.pump.score}</span>` : `<span class="h up" style="font-size:16px">${r.u.score.total}</span>`;
   return `${header('Screener')}<div class="col">
   <label class="field" style="margin-top:-4px"><span class="tiny">Share dhoondein</span><input id="q" value="${esc(S.ui.q)}" placeholder="Symbol ya naam" autocomplete="off"></label>
   <div class="chips">${chips.map(c => `<button class="chip ${c === f ? 'on' : ''}" data-act="scr" data-v="${c}">${c}</button>`).join('')}</div>
   <label class="switch"><span>Sirf Shariah compliant</span><input type="checkbox" data-act="shToggle" ${sh ? 'checked' : ''}></label>
-  <div class="card list" style="padding:4px 14px">${rows.map(r => `<a class="li" href="#/stock/${r.s}"><div style="min-width:0"><div class="b" style="font-size:14px">${r.s} ${r.u.shariah ? '<span class="tiny up" style="font-weight:600">Shariah ✓</span>' : ''}</div><div class="tiny mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(why[f](r))}</div></div>${right(r)}</a>`).join('') || '<div class="empty">Is filter mein abhi koi share nahi.</div>'}</div></div>`;
+  <div class="card list" style="padding:4px 14px">${rows.map(r => `<a class="li" href="#/stock/${r.s}"><div style="min-width:0"><div class="b" style="font-size:14px">${r.s} ${r.u.shariah ? '<span class="tiny up" style="font-weight:600">Shariah ✓</span>' : ''}</div><div class="tiny mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(why[f](r))}</div></div>${right(r)}</a>`).join('') || '<div class="empty">Is filter mein abhi koi share nahi.</div>'}</div>
+  ${extra.length ? `<div class="small mut">Baqi listed shares (abhi analysis nahi):</div><div class="card list" style="padding:4px 14px">${extra.map(([s, v]) => `<a class="li" href="#/stock/${s}"><div><div class="b">${s}</div><div class="tiny mut">${esc(v[0])} · ${esc(v[1])}</div></div><span class="small">${n2(price(s))}</span></a>`).join('')}</div>` : ''}</div>`;
 }
 
 function vNight() {
