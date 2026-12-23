@@ -51,7 +51,12 @@ async function getJSON(p, bust = true) { const r = await fetch(bust ? `${p}?t=${
 async function loadAll() { await Promise.all(FILES.map(f => getJSON(`data/${f}.json`).then(j => { S.d[f] = j; }).catch(() => { S.d[f] = S.d[f] || null; }))); }
 async function loadLive() {
   if (!CFG.repo) return;
-  try { S.live = await getJSON(`https://raw.githubusercontent.com/${CFG.repo}/live/live.json`); } catch { /* keep last */ }
+  // several addresses: some office networks block raw.githubusercontent.com, so fall back to the githack mirror
+  const urls = [`https://raw.githubusercontent.com/${CFG.repo}/live/live.json`, `https://raw.githack.com/${CFG.repo}/live/live.json`];
+  if (location.host.includes('githack') || S.liveSrc === 1) urls.reverse();
+  for (let i = 0; i < urls.length; i++) {
+    try { const j = await getJSON(urls[i]); if (j && j.t) { S.live = j; S.liveSrc = urls[i].includes('githack') ? 1 : 0; return; } } catch { /* try next */ }
+  }
 }
 async function hist(sym) { if (S.hist[sym] !== undefined) return S.hist[sym]; try { S.hist[sym] = await getJSON(`data/history/${sym}.json`); } catch { S.hist[sym] = null; } return S.hist[sym]; }
 async function comp(sym) { if (S.comp[sym] !== undefined) return S.comp[sym]; try { S.comp[sym] = await getJSON(`data/company/${sym}.json`); } catch { S.comp[sym] = null; } return S.comp[sym]; }
